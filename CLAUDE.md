@@ -40,7 +40,9 @@ native/          CMakeLists.txt + jni/jav_whisper.cpp → libjavwhisper.so (whis
   whisper.cpp/     git submodule, pinned to v1.9.6
 debug-ui/        KMP Compose: VpuDebugScreen (desktop window + Android debug APK)
 app-desktop/     JVM host: CLI, headless or --debug-ui; Gradle task buildNative runs CMake with the host compiler
-app-android/     VpuService (FGS, specialUse) + EngineHolder; externalNativeBuild builds the same CMake project (NDK)
+android-host/    Android library: EngineHolder, the native build (same CMake project, NDK), the packaged Whisper model
+                 (used by app-android and by the Javy app)
+app-android/     VpuService (FGS, specialUse) on top of android-host
   src/debug        DebugActivity (Compose).  src/release: LauncherActivity (plain Views)
 models/whisper/  ggml-base.bin (NOT committed; scripts/fetch-models.sh). Android: packaged as an asset, copied
                  to filesDir on first start (C can't open assets by path).
@@ -130,3 +132,4 @@ Owner asked for better letters/numbers ("S2" came out as "AS TO"). Test set: 108
   ", what…"), more with the `prompt` "Jav, Javy, Jarvis." (synthetic clips: name kept 15/20; other prompt
   wordings 16/20; no prompt 4/20 but never dropped, only misspelled). `WakePhrase.restore` puts the missing
   leading words back from the last live text of the same utterance when the final looks clipped.
+- `fastFinals` (owner, off by default): finals decoded in the live (fast) mode. Switch in the debug Settings tab and in Javy.

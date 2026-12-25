@@ -15,11 +15,8 @@ android {
         versionCode = 1
         versionName = "0.1.0"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
-        externalNativeBuild { cmake { arguments += listOf("-DCMAKE_BUILD_TYPE=Release", "-DANDROID_STL=c++_static") } }
     }
 
-    // libjavwhisper: whisper.cpp + JNI wrapper, same CMake project as the desktop build.
-    externalNativeBuild { cmake { path = rootProject.file("native/CMakeLists.txt") } }
 
     buildTypes {
         debug {
@@ -36,9 +33,7 @@ android {
 
     buildFeatures { resValues = true }
 
-    // Only the default Whisper model is packaged (models/ may hold others for testing), uncompressed;
-    // it is copied to app storage on first start.
-    sourceSets.getByName("main").assets.directories.add(layout.buildDirectory.dir("modelAssets").get().asFile.absolutePath)
+    // The Whisper model (from :android-host) stays uncompressed; it is copied to app storage on first start.
     androidResources { noCompress += "bin" }
 
     compileOptions {
@@ -53,16 +48,8 @@ android {
 
 kotlin { jvmToolchain(21) }
 
-/** Must match VpuConfig.model. */
-val bundledModel = "whisper/ggml-base.en.bin"
-val stageModel by tasks.registering(Copy::class) {
-    from(rootProject.file("models/$bundledModel"))
-    into(layout.buildDirectory.dir("modelAssets/whisper"))
-}
-tasks.named("preBuild") { dependsOn(stageModel) }
-
 dependencies {
-    implementation(project(":core"))
+    implementation(project(":android-host"))
     implementation(libs.androidx.core)
     implementation(libs.coroutines.android)
     // Release builds ship without Compose or the debug UI.

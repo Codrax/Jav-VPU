@@ -25,6 +25,9 @@ data class VpuConfig(
     val preRollMs: Long = 8_000,
     /** Live transcription while the user talks: how often to re-decode the utterance so far. 0 = off. */
     val liveIntervalMs: Long = 500,
+    /** Faster finals: decode final transcripts in the live (fast) mode, sized to the audio instead of Whisper's
+     *  30 s window. ~4× quicker on a phone, a bit worse on letters and numbers. Off by default (owner's call). */
+    val fastFinals: Boolean = false,
     /** Segments whose no-speech probability is above this are dropped (Whisper hallucinates on noise). */
     val noSpeechThreshold: Float = 0.6f,
     /** Trim quiet audio at both ends before decoding (relative to the loudest part). */

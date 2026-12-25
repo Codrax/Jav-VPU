@@ -215,7 +215,7 @@ class VpuEngine(
             if (pcm.size < MIN_SAMPLES) pcm = pcm.copyOf(MIN_SAMPLES)
             setState(VpuState.TRANSCRIBING)
             val t0 = clock()
-            val r = sttLock.withLock { stt.transcribe(pcm, cfg.language, cfg.translate, threads, cfg.prompt) }
+            val r = sttLock.withLock { stt.transcribe(pcm, cfg.language, cfg.translate, threads, cfg.prompt, fast = cfg.fastFinals) }
             val decodeMs = clock() - t0
             if (r.error != null) { fail("Whisper: ${r.error}"); return }
             val kept = r.segments.filter { it.noSpeech <= cfg.noSpeechThreshold && it.text.isNotBlank() }

@@ -261,6 +261,7 @@ private fun ConfigCard(config: VpuConfig, onApply: (VpuConfig) -> Unit) {
     var prompt by remember(config) { mutableStateOf(config.prompt) }
     var translate by remember(config) { mutableStateOf(config.translate) }
     var trim by remember(config) { mutableStateOf(config.trimSilence) }
+    var fastFinals by remember(config) { mutableStateOf(config.fastFinals) }
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Config", style = MaterialTheme.typography.titleSmall)
@@ -281,6 +282,10 @@ private fun ConfigCard(config: VpuConfig, onApply: (VpuConfig) -> Unit) {
                 Spacer(Modifier.width(20.dp))
                 Switch(trim, { trim = it }); Spacer(Modifier.width(8.dp)); Text("trim silence", fontSize = 13.sp)
             }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Switch(fastFinals, { fastFinals = it }); Spacer(Modifier.width(8.dp))
+                Text("faster finals (live mode: ~4× quicker, a bit worse on letters/numbers)", fontSize = 13.sp)
+            }
             Button(onClick = {
                 onApply(
                     config.copy(
@@ -294,6 +299,7 @@ private fun ConfigCard(config: VpuConfig, onApply: (VpuConfig) -> Unit) {
                         liveIntervalMs = liveMs.toLongOrNull()?.coerceIn(0, 10_000) ?: config.liveIntervalMs,
                         translate = translate,
                         trimSilence = trim,
+                        fastFinals = fastFinals,
                     )
                 )
             }) { Text("Apply") }

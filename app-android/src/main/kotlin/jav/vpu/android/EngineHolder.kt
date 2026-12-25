@@ -83,10 +83,28 @@ object EngineHolder {
         _status.value = "Not running"
     }
 
-    /** Assets can't be opened by path from C, so the model is copied to app storage once. */
-    private fun modelFile(context: Context, assetPath: String): File {
+    /**
+     * Where the model comes from, first match wins:
+     *  1. an absolute path
+     *  2. the app's external files dir, e.g. `adb push ggml-small.en.bin /sdcard/Android/data/com.codrutsoft.jav.vpu/files/whisper/`
+     *     (swap models without rebuilding the APK; set `model` to `whisper/ggml-small.en.bin`)
+     *  3. the APK's assets, copied to app storage once (C can't open assets by path).
+     */
+    private fun modelFile(context: Context, path: String): File {
+        File(path).takeIf { it.isAbsolute && it.isFile }?.let { return it }
+        context.getExternalFilesDir(null)?.let { File(it, path) }?.takeIf { it.isFile }?.let { return it }
+        return assetModel(context, path)
+    }
+
+    private fun assetModel(context: Context, assetPath: String): File {
         val out = File(context.filesDir, assetPath)
-        val size = context.assets.openFd(assetPath).use { it.length }
+        val size = try {
+            context.assets.openFd(assetPath).use { it.length }
+        } catch (e: java.io.IOException) {
+            error("model $assetPath is not in the APK or in ${context.getExternalFilesDir(null)}")
+        }
+        // Old models copied by earlier versions: 150+ MB each, remove.
+        out.parentFile?.listFiles { f -> f.name.endsWith(".bin") && f.name != out.name }?.forEach { it.delete() }
         if (out.isFile && out.length() == size) return out
         _status.value = "Preparing the speech model (first start)…"
         out.parentFile?.mkdirs()

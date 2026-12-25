@@ -30,6 +30,9 @@ Jav VPU (voice processing unit): Whisper transcription of everything said in a v
   --va-url <url>        override vaControlUrl
   --language <code>     override language (auto, en, ro, …)
   --transcribe <wav>    transcribe one 16 kHz WAV, print it, exit
+  --bench <dir>         transcribe every WAV in dir (full + fast), JSON lines on stdout (model comparison)
+  --model <file>        override the model (path relative to --models, or absolute)
+  --prompt <text>       override the Whisper prompt
   --fast [--headroom N] with --transcribe: use the live-partial mode (timed; tuning)
   --render-png <file>   after 8 s, render the debug UI offscreen to a PNG and exit
 """
@@ -44,6 +47,8 @@ fun main(args: Array<String>) {
     opts["port"]?.toIntOrNull()?.let { config = config.copy(listenPort = it) }
     opts["va-url"]?.let { config = config.copy(vaControlUrl = it) }
     opts["language"]?.let { config = config.copy(language = it) }
+    opts["model"]?.let { config = config.copy(model = it) }
+    opts["prompt"]?.let { config = config.copy(prompt = it) }
 
     val modelDir = File(opts["models"] ?: "models")
     val modelFile = File(config.model).let { if (it.isAbsolute) it else File(modelDir, config.model) }
@@ -53,6 +58,28 @@ fun main(args: Array<String>) {
     val threads = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(1, 8)
     val engine = VpuEngine(config, stt, threads, System::currentTimeMillis)
     startup.forEach { engine.log(LogLevel.DEBUG, it) }
+
+    opts["bench"]?.let { dir ->
+        // Every *.wav in dir, full and fast mode: one JSON line each (file, mode, ms, text). Model warm-up first.
+        val files = File(dir).listFiles { f -> f.name.endsWith(".wav") }!!.sortedBy { it.name }
+        stt.transcribe(FloatArray(16_000), config.language, false, engine.threads, config.prompt)
+        for (f in files) {
+            val pcm = Wav.decode(f.readBytes())
+            for (fast in listOf(false, true)) {
+                val t0 = System.nanoTime()
+                val r = stt.transcribe(pcm, config.language, false, engine.threads, config.prompt, fast)
+                val ms = (System.nanoTime() - t0) / 1_000_000
+                val text = jav.vpu.collapseRepeats(r.segments.joinToString(" ") { it.text.trim() }.trim())
+                println(kotlinx.serialization.json.buildJsonObject {
+                    put("file", kotlinx.serialization.json.JsonPrimitive(f.name))
+                    put("mode", kotlinx.serialization.json.JsonPrimitive(if (fast) "fast" else "full"))
+                    put("ms", kotlinx.serialization.json.JsonPrimitive(ms))
+                    put("text", kotlinx.serialization.json.JsonPrimitive(text))
+                })
+            }
+        }
+        exitProcess(0)
+    }
 
     opts["transcribe"]?.let { path ->
         if ("fast" in opts) {   // tuning: the live-partial mode, timed, straight on the recognizer

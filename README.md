@@ -1,7 +1,7 @@
 # Jav-VPU
 
 Voice processing unit for **Jav**, a local-first voice assistant. v0.1 transcribes everything said in a
-voice-activation session with Whisper (whisper.cpp, `ggml-base`, multilingual), on the PC and on Android.
+voice-activation session with Whisper (whisper.cpp, `ggml-base.en`), live while you talk, on the PC and on Android.
 Nothing leaves the device.
 
 ![debug UI](docs/debug-ui.png)

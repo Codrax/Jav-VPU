@@ -1,8 +1,6 @@
 package jav.vpu.android
 
 import android.app.Notification
-import android.app.NotificationChannel
-import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
@@ -10,7 +8,6 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
-import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 
@@ -40,22 +37,14 @@ class VpuService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     private fun notification(): Notification {
-        val nm = getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel(CHANNEL, "Voice processing", NotificationManager.IMPORTANCE_MIN))
         val stop = PendingIntent.getService(
             this, 0, Intent(this, VpuService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE,
         )
-        return NotificationCompat.Builder(this, CHANNEL)
-            .setContentTitle("Jav voice processing is ready")
-            .setContentText("Transcribes on this device when you talk to Jav")
-            .setSmallIcon(android.R.drawable.ic_menu_edit)
-            .setOngoing(true)
-            .addAction(0, "Stop", stop)
-            .build()
+        // Debug: detailed, tap opens the debug UI. Release: minimal and silent (src/debug vs src/release).
+        return NotificationLook.build(this, stop)
     }
 
     companion object {
-        private const val CHANNEL = "vpu"
         private const val NOTIFICATION_ID = 7710
         private const val ACTION_STOP = "jav.vpu.STOP"
 

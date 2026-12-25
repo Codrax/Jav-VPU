@@ -91,35 +91,33 @@ fun VpuDebugScreen(
 
     MaterialTheme(colorScheme = darkColorScheme()) {
         Surface(modifier.fillMaxSize()) {
-            LazyColumn(
-                Modifier.fillMaxSize().padding(horizontal = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                item { Spacer(Modifier.height(4.dp)) }
-                item { StatusCard(snap, engine.threads, config) }
-                item {
-                    Controls(
-                        onRecent = { engine.transcribeRecent(it) },
-                        onClear = { engine.clearTranscripts() },
-                        hostActions = hostActions,
-                    )
-                }
-                item { Text("Transcripts (${transcripts.size})", style = MaterialTheme.typography.titleSmall) }
-                live?.let { l -> item(key = "live") { LiveCard(l) } }
-                if (transcripts.isEmpty() && live == null) item {
-                    Text("Nothing yet. Say the wake word, or press \"Transcribe last 10 s\".", color = Color.Gray, fontSize = 13.sp)
-                }
-                items(transcripts.take(50), key = { it.id }) { TranscriptCard(it) }
-                item {
-                    ConfigCard(config) {
-                        engine.updateConfig(it)
-                        onConfigChange(it)
+            DebugTabs(
+                dashboard = {
+                    item { StatusCard(snap, engine.threads, config) }
+                    item {
+                        Controls(
+                            onRecent = { engine.transcribeRecent(it) },
+                            onClear = { engine.clearTranscripts() },
+                            hostActions = hostActions,
+                        )
                     }
-                }
-                item { Text("Log", style = MaterialTheme.typography.titleSmall) }
-                items(log.asReversed().take(150)) { LogRow(it) }
-                item { Spacer(Modifier.height(16.dp)) }
-            }
+                    item { Text("Transcripts (${transcripts.size})", style = MaterialTheme.typography.titleSmall) }
+                    live?.let { l -> item(key = "live") { LiveCard(l) } }
+                    if (transcripts.isEmpty() && live == null) item {
+                        Text("Nothing yet. Say the wake word, or press \"Transcribe last 10 s\".", color = Color.Gray, fontSize = 13.sp)
+                    }
+                    items(transcripts.take(50), key = { it.id }) { TranscriptCard(it) }
+                },
+                settings = {
+                    item {
+                        ConfigCard(config) {
+                            engine.updateConfig(it)
+                            onConfigChange(it)
+                        }
+                    }
+                },
+                logs = { items(log.asReversed().take(300)) { LogRow(it) } },
+            )
         }
     }
 }

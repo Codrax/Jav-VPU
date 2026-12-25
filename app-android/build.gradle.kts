@@ -36,8 +36,9 @@ android {
 
     buildFeatures { resValues = true }
 
-    // The Whisper model is packaged uncompressed; it is copied to app storage on first start.
-    sourceSets.getByName("main").assets.directories.add(rootProject.file("models").absolutePath)
+    // Only the default Whisper model is packaged (models/ may hold others for testing), uncompressed;
+    // it is copied to app storage on first start.
+    sourceSets.getByName("main").assets.directories.add(layout.buildDirectory.dir("modelAssets").get().asFile.absolutePath)
     androidResources { noCompress += "bin" }
 
     compileOptions {
@@ -51,6 +52,14 @@ android {
 }
 
 kotlin { jvmToolchain(21) }
+
+/** Must match VpuConfig.model. */
+val bundledModel = "whisper/ggml-base.en.bin"
+val stageModel by tasks.registering(Copy::class) {
+    from(rootProject.file("models/$bundledModel"))
+    into(layout.buildDirectory.dir("modelAssets/whisper"))
+}
+tasks.named("preBuild") { dependsOn(stageModel) }
 
 dependencies {
     implementation(project(":core"))

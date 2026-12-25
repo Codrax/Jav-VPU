@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Downloads the Whisper model (ggml format, from the whisper.cpp project, MIT).
-#   scripts/fetch-models.sh            # base, multilingual (default, 148 MB)
-#   scripts/fetch-models.sh base-q5_1  # quantized base (57 MB, faster, about the same accuracy)
+#   scripts/fetch-models.sh                 # base.en (default, 148 MB, English only)
+#   scripts/fetch-models.sh base            # multilingual base
+#   scripts/fetch-models.sh small.en-q5_1   # 190 MB: better on plain speech, ~4x slower (PC only)
 set -euo pipefail
 cd "$(dirname "$0")/.."
-NAME="${1:-base}"
+NAME="${1:-base.en}"
 OUT="models/whisper/ggml-$NAME.bin"
 mkdir -p models/whisper
 if [ -s "$OUT" ]; then echo "$OUT already there"; exit 0; fi

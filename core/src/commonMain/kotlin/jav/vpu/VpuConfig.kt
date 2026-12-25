@@ -15,7 +15,8 @@ data class VpuConfig(
     /** VA's `controlToken`, if it has one. */
     val vaControlToken: String = "",
     /** Whisper model file (relative to the model folder, or absolute). */
-    val model: String = "whisper/ggml-base.bin",
+    /** base.en: English-only, best accuracy/speed on phones (see CLAUDE.md "Model choice"). */
+    val model: String = "whisper/ggml-base.en.bin",
     /** "auto" or an ISO-639-1 code ("en", "ro", …). */
     val language: String = "en",
     /** Translate to English instead of transcribing. */

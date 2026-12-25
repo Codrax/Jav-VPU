@@ -10,7 +10,7 @@ Its input is the **voice activation** module (`../Jav-VPU-VoiceActivation`), whi
    (so "Yo, can you change this song, Jav?" is whole), each `speech_end` closes one, the next starts there;
    `sleep` while the user is still talking flushes the rest.
 3. Right away pulls that audio from VA's ring buffer (`GET /audio/recent`, VA keeps only ~20 s), then queues it.
-4. Whisper (whisper.cpp, `ggml-base.bin`, multilingual) transcribes, one at a time. Results: debug UI,
+4. Whisper (whisper.cpp, `ggml-base.en.bin`, English only) transcribes, one at a time. Results: debug UI,
    log, `GET /transcripts`, and optionally POSTed to `transcriptUrl` (the brain, later).
 5. **Live**: while the user talks (`Segmenter.live()`), every `liveIntervalMs` (500) the utterance so far is pulled
    and decoded in Whisper's *fast mode* (`audio_ctx` sized to the audio + 64 frames, single segment, no timestamps,
@@ -53,7 +53,7 @@ git submodule update --init                      # whisper.cpp
 java -Djava.library.path=app-desktop/build/native -cp "$(./gradlew -q :app-desktop:printClasspath 2>/dev/null | tail -1)" \
      jav.vpu.desktop.MainKt --transcribe clip.wav    # one-off; 16 kHz mono 16-bit WAV
 curl -X POST --data-binary @clip.wav 127.0.0.1:7710/transcribe   # same, against a running VPU
-./gradlew :app-android:assembleDebug             # ~165 MB APK (148 MB is the model)
+./gradlew :app-android:assembleDebug             # ~165 MB APK (148 MB is the model). If it balloons, :app-android:clean
 ./gradlew :app-android:installDebug
 ```
 `--render-png out.png` renders the debug UI offscreen after 8 s and exits. `--transcribe x.wav --fast [--headroom N]`
@@ -70,6 +70,9 @@ printClasspath output starts with CMake's log on the first run: take the last li
 
 ## Conventions / decisions
 - Android app ID `com.codrutsoft.jav.vpu` for BOTH debug and release (no suffix). Release is debug-signed for now.
+- Debug UI: swipeable tabs Dashboard / Settings / Logs (`DebugTabs`, same in VA).
+- Notification (`NotificationLook`, src/debug vs src/release): debug = detailed, tap opens DebugActivity;
+  release = minimal and silent (IMPORTANCE_MIN). Android requires one for a foreground service, so it can't be removed.
 - Segmenter stays pure (events in, jobs out, no clock). Test it.
 - Fetch immediately, decode later: VA's buffer is ~20 s; decoding can lag behind, fetching must not.
 - One Whisper call at a time (`decodeQueue`), whisper.cpp context isn't thread-safe.
@@ -78,6 +81,28 @@ printClasspath output starts with CMake's log on the first run: take the last li
 - whisper.cpp is built Release even in debug APKs (it's unusable unoptimized). arm64 build targets
   armv8.2-a+fp16+dotprod (S23 and most phones since 2018). No OpenMP (ggml thread pool), so nothing extra to ship.
 - Ports: VPU = 7710 (events in). VA control = 7701.
+
+## Model choice (2026-12-25)
+Owner asked for better letters/numbers ("S2" came out as "AS TO"). Test set: 108 Piper clips with letters/numbers
+("S2", "S23", "A4", "B12", "USB C", "HDMI", "404", "7:30", …) + 48 plain commands, 6 held-out voices.
+
+| model | letters/numbers | plain WER | PC full / fast | S23 full / fast |
+|---|---|---|---|---|
+| base (multilingual, old default) | 88 % | 5.7 % | 0.28 s / 0.05 s | ~2.7 s / ~0.4 s |
+| **base.en (default)** | **94 %** | **4.8 %** | **0.28 s / 0.05 s** | **~2.4–2.9 s / ~0.4 s** |
+| small.en-q5_1 | 94 % | 2.6 % | 1.1 s / 0.16 s | ~9 s / ~1.1 s |
+| small.en | 94 % | 3.4 % | 1.0 s / 0.17 s | ~14 s |
+| medium.en-q5_0 | 89 % | 1.8 % | 3.6 s / 0.57 s | (not run: too slow) |
+| large-v3-turbo-q5_0 | 97 % (70 clips) | – | 6.3 s / 0.7 s | (not run) |
+
+- base.en is the only one fast enough on the phone; bigger models mostly help plain speech, not letters.
+- The remaining misses are acoustically ambiguous ("call me on my S2" → "my stew"); every model gets "Galaxy S2".
+  A prompt full of alphanumeric examples did NOT help (94 % either way). What would: the owner's own vocabulary in
+  `prompt`, a bigger model on the PC/server, or the brain fixing it from context.
+- Fast (live) mode costs ~10 points on letters/numbers; finals fix it.
+- Tools: `--bench <dir> --model <file> [--prompt …]` (JSON lines). The phone app loads a model from
+  `/sdcard/Android/data/com.codrutsoft.jav.vpu/files/<model>` if present (adb push, set `model`), so models can be
+  swapped without rebuilding the APK. Only `ggml-base.en.bin` is packaged (`stageModel` task).
 
 ## Measured
 - PC (8 threads): 16 s of speech in ~0.6 s; a 2 s utterance ~0.3–0.5 s (full mode always encodes a 30 s window).

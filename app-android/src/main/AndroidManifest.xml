@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <!-- Cleartext: voice activation is reached over plain HTTP on localhost. -->
+    <application
+        android:label="@string/app_name"
+        android:icon="@android:drawable/ic_menu_edit"
+        android:usesCleartextTraffic="true">
+
+        <!-- Runs the local HTTP server voice activation sends its events to, and Whisper. -->
+        <service
+            android:name=".VpuService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="On-device speech recognition for the user's voice assistant (local HTTP server for the voice activation app)" />
+        </service>
+    </application>
+</manifest>

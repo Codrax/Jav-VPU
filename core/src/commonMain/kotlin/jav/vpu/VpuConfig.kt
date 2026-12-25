@@ -1,0 +1,37 @@
+package jav.vpu
+
+import kotlinx.serialization.Serializable
+
+@Serializable
+data class VpuConfig(
+    val deviceId: String = "",
+    /** Where voice activation POSTs its events (VA's `vpuEventUrl` points here). */
+    val listenHost: String = "127.0.0.1",
+    val listenPort: Int = 7710,
+    /** If set, POST /vpu/events and the other routes need `Authorization: Bearer <token>` (VA's `vpuAuthToken`). */
+    val authToken: String = "",
+    /** Voice activation's control API. Events carry their own `controlUrl`, which wins. */
+    val vaControlUrl: String = "http://127.0.0.1:7701",
+    /** VA's `controlToken`, if it has one. */
+    val vaControlToken: String = "",
+    /** Whisper model file (relative to the model folder, or absolute). */
+    val model: String = "whisper/ggml-base.bin",
+    /** "auto" or an ISO-639-1 code ("en", "ro", …). */
+    val language: String = "auto",
+    /** Translate to English instead of transcribing. */
+    val translate: Boolean = false,
+    /** Text Whisper sees as "what came before": biases spelling of names it doesn't know. Empty = off. */
+    val prompt: String = "Jav, Javy, Jarvis.",
+    /** 0 = pick for this machine. */
+    val threads: Int = 0,
+    /** Audio before the wake word that belongs to the first utterance ("Yo, can you change this song, Jav?"). */
+    val preRollMs: Long = 8_000,
+    /** Segments whose no-speech probability is above this are dropped (Whisper hallucinates on noise). */
+    val noSpeechThreshold: Float = 0.6f,
+    /** Trim quiet audio at both ends before decoding (relative to the loudest part). */
+    val trimSilence: Boolean = true,
+    /** Optional: POST every transcript (JSON) here, e.g. the AI brain. Empty = off. */
+    val transcriptUrl: String = "",
+    /** Transcripts kept in RAM for the debug UI and GET /transcripts. */
+    val keepTranscripts: Int = 200,
+)

@@ -1,0 +1,13 @@
+.gradle/
+build/
+.kotlin/
+.idea/
+*.iml
+local.properties
+.DS_Store
+captures/
+.cxx/
+# Whisper models are downloaded by scripts/fetch-models.sh
+models/**/*.bin
+# Local runtime config
+vpu-config.json

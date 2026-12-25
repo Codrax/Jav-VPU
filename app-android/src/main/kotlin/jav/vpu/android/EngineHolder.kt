@@ -1,0 +1,109 @@
+package jav.vpu.android
+
+import android.content.Context
+import android.os.Build
+import android.util.Log
+import jav.vpu.LogLevel
+import jav.vpu.MissingSpeechToText
+import jav.vpu.VpuConfig
+import jav.vpu.VpuEngine
+import jav.vpu.VpuJson
+import jav.vpu.VpuServer
+import jav.vpu.WhisperSpeechToText
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import java.io.File
+
+/** Process-wide owner of the engine, shared by the service and the activities. */
+object EngineHolder {
+    private const val TAG = "JavVPU"
+    private const val PREFS = "jav_vpu"
+    private const val KEY_CONFIG = "config"
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val _engine = MutableStateFlow<VpuEngine?>(null)
+    val engine: StateFlow<VpuEngine?> = _engine.asStateFlow()
+    private val _status = MutableStateFlow("Not running")
+    /** What's happening before the engine exists (copying / loading the model). */
+    val status: StateFlow<String> = _status.asStateFlow()
+    private var server: VpuServer? = null
+    private var startJob: Job? = null
+    private var logJob: Job? = null
+
+    @Synchronized
+    fun start(context: Context) {
+        if (_engine.value != null || startJob?.isActive == true) return
+        val app = context.applicationContext
+        startJob = scope.launch {
+            val config = loadConfig(app)
+            val startup = mutableListOf<String>()
+            val stt = try {
+                val model = modelFile(app, config.model)
+                _status.value = "Loading ${model.name}…"
+                WhisperSpeechToText.open(model.absolutePath) { startup += it }
+            } catch (e: Exception) {
+                MissingSpeechToText(e.message ?: "model error")
+            }
+            // Big cores of a phone SoC; Whisper gets slower with more (little cores drag it down).
+            val e = VpuEngine(config, stt, defaultThreads = 4, clock = System::currentTimeMillis)
+            logJob = scope.launch {
+                e.logEvents.collect {
+                    when (it.level) {
+                        LogLevel.ERROR -> Log.e(TAG, it.message)
+                        LogLevel.WARN -> Log.w(TAG, it.message)
+                        LogLevel.INFO -> Log.i(TAG, it.message)
+                        LogLevel.DEBUG -> Log.d(TAG, it.message)
+                    }
+                }
+            }
+            startup.forEach { e.log(LogLevel.DEBUG, it) }
+            server = VpuServer(e).also {
+                try { it.start(config.listenHost, config.listenPort) }
+                catch (ex: Exception) { e.log(LogLevel.ERROR, "VPU API failed: ${ex.message}") }
+            }
+            _status.value = "Running"
+            _engine.value = e
+        }
+    }
+
+    @Synchronized
+    fun stop() {
+        startJob?.cancel()
+        val e = _engine.value
+        _engine.value = null
+        server?.stop(); server = null
+        e?.close()
+        logJob?.cancel()
+        _status.value = "Not running"
+    }
+
+    /** Assets can't be opened by path from C, so the model is copied to app storage once. */
+    private fun modelFile(context: Context, assetPath: String): File {
+        val out = File(context.filesDir, assetPath)
+        val size = context.assets.openFd(assetPath).use { it.length }
+        if (out.isFile && out.length() == size) return out
+        _status.value = "Preparing the speech model (first start)…"
+        out.parentFile?.mkdirs()
+        val tmp = File(out.path + ".part")
+        context.assets.open(assetPath).use { input -> tmp.outputStream().use { input.copyTo(it, 1 shl 20) } }
+        check(tmp.renameTo(out)) { "could not write $out" }
+        return out
+    }
+
+    fun loadConfig(context: Context): VpuConfig {
+        val json = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_CONFIG, null)
+        val cfg = json?.let { runCatching { VpuJson.decodeFromString(VpuConfig.serializer(), it) }.getOrNull() } ?: VpuConfig()
+        return if (cfg.deviceId.isBlank()) cfg.copy(deviceId = "${Build.MANUFACTURER} ${Build.MODEL}") else cfg
+    }
+
+    fun saveConfig(context: Context, config: VpuConfig) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(KEY_CONFIG, VpuJson.encodeToString(VpuConfig.serializer(), config)).apply()
+    }
+}

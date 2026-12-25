@@ -1,0 +1,87 @@
+# Jav-VPU
+
+Part of **Jav** ("YOU-DEVICE"), a local-first voice assistant built from separate modules that the main app
+brings together. This repo is the **VPU** (voice processing unit). Overall architecture: `../CLAUDE.md`.
+Its input is the **voice activation** module (`../Jav-VPU-VoiceActivation`), which owns the mic.
+
+## What it does (v0.1: transcription only)
+1. Listens on `127.0.0.1:7710` for voice activation (VA) events (`POST /vpu/events`, VA's PROTOCOL.md).
+2. `Segmenter` turns session events into utterances: `wake` starts one `preRollMs` (8 s) *before* the wake word
+   (so "Yo, can you change this song, Jav?" is whole), each `speech_end` closes one, the next starts there;
+   `sleep` while the user is still talking flushes the rest.
+3. Right away pulls that audio from VA's ring buffer (`GET /audio/recent`, VA keeps only ~20 s), then queues it.
+4. Whisper (whisper.cpp, `ggml-base.bin`, multilingual) transcribes, one at a time. Results: debug UI,
+   log, `GET /transcripts`, and optionally POSTed to `transcriptUrl` (the brain, later).
+
+Not yet (planned VPU features): speaker ID (owner vs guests), addressee detection ("was this said to Jav?"),
+live streaming from VA instead of pulling. Everything said in a session is transcribed for now.
+
+Wire format: **PROTOCOL.md**. VA's side: `../Jav-VPU-VoiceActivation/PROTOCOL.md`.
+
+## Layout
+```
+core/            KMP (jvm + android). All logic, no UI.
+  src/commonMain   VpuConfig, Protocol (VaEvent, Transcript), Segmenter (pure), VpuEngine (fetch → decode queues),
+                   VaClient (Ktor client), VpuServer (Ktor CIO), Wav/AudioMath (decode, silence trim)
+  src/whisperShared  WhisperNative (JNI) + WhisperSpeechToText. Plain folder compiled into BOTH jvmMain and
+                   androidMain (same JNI signature on both). Not a KMP source set.
+  src/commonTest   Segmenter + audio tests
+native/          CMakeLists.txt + jni/jav_whisper.cpp → libjavwhisper.so (whisper.cpp static inside)
+  whisper.cpp/     git submodule, pinned to v1.9.6
+debug-ui/        KMP Compose: VpuDebugScreen (desktop window + Android debug APK)
+app-desktop/     JVM host: CLI, headless or --debug-ui; Gradle task buildNative runs CMake with the host compiler
+app-android/     VpuService (FGS, specialUse) + EngineHolder; externalNativeBuild builds the same CMake project (NDK)
+  src/debug        DebugActivity (Compose).  src/release: LauncherActivity (plain Views)
+models/whisper/  ggml-base.bin (NOT committed; scripts/fetch-models.sh). Android: packaged as an asset, copied
+                 to filesDir on first start (C can't open assets by path).
+```
+
+## Commands
+```bash
+git submodule update --init                      # whisper.cpp
+./scripts/fetch-models.sh                        # ggml-base.bin (148 MB)
+./gradlew :core:jvmTest
+./gradlew :app-desktop:run                       # headless, logs to stdout (builds libjavwhisper first)
+./gradlew :app-desktop:runDebug                  # debug window
+java -Djava.library.path=app-desktop/build/native -cp "$(./gradlew -q :app-desktop:printClasspath 2>/dev/null | tail -1)" \
+     jav.vpu.desktop.MainKt --transcribe clip.wav    # one-off; 16 kHz mono 16-bit WAV
+curl -X POST --data-binary @clip.wav 127.0.0.1:7710/transcribe   # same, against a running VPU
+./gradlew :app-android:assembleDebug             # ~165 MB APK (148 MB is the model)
+./gradlew :app-android:installDebug
+```
+`--render-png out.png` renders the debug UI offscreen after 8 s and exits.
+End-to-end on the PC: run the VPU, then VA with `--wav <file>` (it sends events to :7710 by default).
+printClasspath output starts with CMake's log on the first run: take the last line.
+
+## Environment facts (this PC)
+- Same as VA: Gradle daemon on JDK 21 (`gradle/gradle-daemon-jvm.properties`), Android SDK `~/.android/sdk`,
+  compileSdk 37.1. NDK 28.2 + SDK CMake 3.22.1 were auto-installed by AGP (owner OK'd the NDK download).
+- Desktop native build uses system cmake 4.x + ninja/gcc. JAVA_HOME for CMake's FindJNI is set from the toolchain.
+- The JVM runs with a Romanian locale: never print floats from C (`std::to_string` gave `0,004`). The JNI JSON
+  sends no-speech probability as an integer per 10 000.
+
+## Conventions / decisions
+- Android app ID `com.codrutsoft.jav.vpu` for BOTH debug and release (no suffix). Release is debug-signed for now.
+- Segmenter stays pure (events in, jobs out, no clock). Test it.
+- Fetch immediately, decode later: VA's buffer is ~20 s; decoding can lag behind, fetching must not.
+- One Whisper call at a time (`decodeQueue`), whisper.cpp context isn't thread-safe.
+- Audio stays in RAM (local-first). Transcripts are kept in RAM only (`keepTranscripts`).
+- Whisper `prompt` defaults to "Jav, Javy, Jarvis." so it spells the wake word instead of "Jove".
+- whisper.cpp is built Release even in debug APKs (it's unusable unoptimized). arm64 build targets
+  armv8.2-a+fp16+dotprod (S23 and most phones since 2018). No OpenMP (ggml thread pool), so nothing extra to ship.
+- Ports: VPU = 7710 (events in). VA control = 7701.
+
+## Measured
+- PC (8 threads): 16 s of speech in ~0.6 s; a 2 s utterance ~0.5 s (Whisper always encodes a 30 s window).
+- S23 (4 threads): 16 s in ~4.3 s. End-to-end VA → VPU on the phone works over localhost between the two APKs.
+- E2E test (Piper voice through VA `--wav`): "I think this playlist is getting boring. Yo, can you change the song,
+  Jav?" / "And turn the volume up a little." / "Actually, make it something by Daft Punk." – each ~0.5 s after speech end.
+
+## Known limits / next steps
+- `language: auto` misdetects short non-English clips (Romanian came out as Bulgarian on the phone). Set `language`.
+- Utterances longer than VA's buffer (20 s) lose their start. Fix: live audio stream from VA (WebSocket).
+- Speed: try `audio_ctx` (shorter encoder window for short clips), ggml-base-q5_1 (57 MB), or a small model on
+  phones. GPU (Vulkan / Metal) is off.
+- Whisper hallucinates on noise sometimes; `noSpeechThreshold` + silence trimming help, a VAD gate would help more.
+- Speaker ID and addressee detection: not started.
+- iOS: not targeted yet.

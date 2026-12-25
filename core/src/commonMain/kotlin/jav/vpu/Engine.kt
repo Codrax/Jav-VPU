@@ -1,0 +1,251 @@
+package jav.vpu
+
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+/** What the debug UI shows. */
+data class VpuSnapshot(
+    val state: VpuState = VpuState.LOADING,
+    val sessionId: String? = null,
+    val queue: Int = 0,
+    val eventsReceived: Int = 0,
+    val lastEvent: String? = null,
+    val lastEventAt: Long? = null,
+    val transcribed: Int = 0,
+    val failed: Int = 0,
+    val audioSecondsTotal: Double = 0.0,
+    val decodeSecondsTotal: Double = 0.0,
+    val lastDecodeMs: Long? = null,
+    val lastAudioMs: Long? = null,
+    val lastError: String? = null,
+    val sttName: String = "",
+    val modelLoaded: Boolean = false,
+)
+
+/**
+ * The VPU pipeline (for now: Whisper only).
+ *
+ * VA events → [Segmenter] → fetch the utterance from VA's ring buffer right away (it only keeps ~20 s)
+ * → queue → Whisper, one at a time → [transcripts] (+ optional POST to `transcriptUrl`).
+ */
+class VpuEngine(
+    initialConfig: VpuConfig,
+    private val stt: SpeechToText,
+    private val defaultThreads: Int,
+    private val clock: () -> Long,
+    workDispatcher: CoroutineDispatcher = Dispatchers.Default,
+) {
+    private val scope = CoroutineScope(SupervisorJob() + workDispatcher)
+    private val _config = MutableStateFlow(initialConfig)
+    val config: StateFlow<VpuConfig> = _config.asStateFlow()
+
+    private val _snapshot = MutableStateFlow(VpuSnapshot(state = if (stt.loaded) VpuState.IDLE else VpuState.ERROR,
+        sttName = stt.name, modelLoaded = stt.loaded, lastError = if (stt.loaded) null else stt.name))
+    val snapshot: StateFlow<VpuSnapshot> = _snapshot.asStateFlow()
+
+    private val _transcripts = MutableStateFlow<List<Transcript>>(emptyList())
+    /** Newest first. */
+    val transcripts: StateFlow<List<Transcript>> = _transcripts.asStateFlow()
+
+    private val _log = MutableStateFlow<List<LogEntry>>(emptyList())
+    val log: StateFlow<List<LogEntry>> = _log.asStateFlow()
+    private val _logEvents = MutableSharedFlow<LogEntry>(extraBufferCapacity = 256)
+    val logEvents: SharedFlow<LogEntry> = _logEvents.asSharedFlow()
+
+    private val segmenter = Segmenter { _config.value.preRollMs }
+    private val segLock = Mutex()
+    private val fetchQueue = Channel<SegmentJob>(Channel.UNLIMITED)
+    private val decodeQueue = Channel<DecodeItem>(Channel.UNLIMITED)
+    private val va = VaClient()
+    private var nextId = 1L
+
+    private class DecodeItem(
+        val pcm: FloatArray, val audioStart: Long, val job: SegmentJob,
+        val result: CompletableDeferred<Transcript?>? = null,
+    )
+
+    val threads: Int get() = _config.value.threads.takeIf { it > 0 } ?: defaultThreads
+
+    init {
+        scope.launch { for (job in fetchQueue) fetch(job) }
+        scope.launch { for (item in decodeQueue) decode(item) }
+        log(LogLevel.INFO, "Speech-to-text: ${stt.name}" + if (stt.loaded) " · $threads threads" else "")
+    }
+
+    // ------------------------------------------------------------ input
+
+    /** A voice activation event (POST /vpu/events). */
+    suspend fun onVaEvent(e: VaEvent) {
+        val jobs = segLock.withLock { segmenter.onEvent(e) }
+        _snapshot.update {
+            it.copy(eventsReceived = it.eventsReceived + 1, lastEvent = e.event, lastEventAt = clock(),
+                sessionId = segmenter.currentSession)
+        }
+        log(LogLevel.DEBUG, "VA ${e.event}" + (e.keyword?.let { " ($it)" } ?: "") + " · session ${e.sessionId}")
+        jobs.forEach { enqueueFetch(it) }
+    }
+
+    /** Transcribe the last [ms] of VA audio now, without a wake word (debug button). */
+    fun transcribeRecent(ms: Long) {
+        val now = clock()
+        enqueueFetch(SegmentJob(null, now - ms, now, "manual", null, null, Segmenter.DEFAULT_RING_MS))
+    }
+
+    /** Transcribe uploaded audio (POST /transcribe) and wait for the result. */
+    suspend fun transcribeNow(pcm: FloatArray, trigger: String = "upload"): Transcript? {
+        val now = clock()
+        val done = CompletableDeferred<Transcript?>()
+        val job = SegmentJob(null, now - pcm.size * 1000L / SAMPLE_RATE, now, trigger, null, null, 0)
+        decodeQueue.send(DecodeItem(pcm, job.from, job, done))
+        bumpQueue(+1)
+        return done.await()
+    }
+
+    fun updateConfig(c: VpuConfig) {
+        val old = _config.value
+        _config.value = c
+        if (c.model != old.model) log(LogLevel.WARN, "Model change takes effect after a restart")
+        log(LogLevel.INFO, "Config updated")
+    }
+
+    fun clearTranscripts() { _transcripts.value = emptyList() }
+
+    fun status() = _snapshot.value.let { s ->
+        VpuStatus(
+            deviceId = _config.value.deviceId, state = s.state, model = _config.value.model, modelLoaded = s.modelLoaded,
+            language = _config.value.language, threads = threads, sessionId = s.sessionId, queue = s.queue,
+            transcripts = _transcripts.value.size, lastTranscriptId = _transcripts.value.firstOrNull()?.id, now = clock(),
+        )
+    }
+
+    // ------------------------------------------------------------ pipeline
+
+    private fun enqueueFetch(job: SegmentJob) {
+        fetchQueue.trySend(job)
+        bumpQueue(+1)
+    }
+
+    private suspend fun fetch(job: SegmentJob) {
+        val cfg = _config.value
+        val base = job.controlUrl ?: cfg.vaControlUrl
+        setState(VpuState.FETCHING)
+        try {
+            val now = clock()
+            val wantMs = now - job.from
+            val ring = job.ringMs.takeIf { it > 0 } ?: Segmenter.DEFAULT_RING_MS
+            if (wantMs > ring) log(LogLevel.WARN, "Utterance longer than VA keeps (${(wantMs / 1000.0).fmt(1)} s > ${ring / 1000} s): the start is lost")
+            val audio = va.recentAudio(base, cfg.vaControlToken, minOf(wantMs, ring))
+            // The buffer ends at ~now. Cut [from, to) out of it.
+            val endIdx = (audio.size - msToSamples(now - job.to)).coerceIn(0, audio.size)
+            val startIdx = (endIdx - msToSamples(job.to - job.from)).coerceIn(0, endIdx)
+            val pcm = audio.copyOfRange(startIdx, endIdx)
+            val audioStart = job.to - pcm.size * 1000L / SAMPLE_RATE
+            decodeQueue.send(DecodeItem(pcm, audioStart, job))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            bumpQueue(-1)
+            fail("Couldn't get audio from VA at $base: ${e.message ?: e::class.simpleName}")
+        }
+    }
+
+    private suspend fun decode(item: DecodeItem) {
+        val cfg = _config.value
+        val job = item.job
+        var result: Transcript? = null
+        try {
+            if (!stt.loaded) { fail("No speech model: ${stt.name}"); return }
+            var pcm = item.pcm
+            var offsetMs = 0L
+            if (cfg.trimSilence) {
+                val r = AudioMath.speechRange(pcm)
+                offsetMs = r.first * 1000L / SAMPLE_RATE
+                pcm = pcm.copyOfRange(r.first, r.last + 1)
+            }
+            // Whisper wants at least 1 s.
+            if (pcm.size < MIN_SAMPLES) pcm = pcm.copyOf(MIN_SAMPLES)
+            setState(VpuState.TRANSCRIBING)
+            val t0 = clock()
+            val r = stt.transcribe(pcm, cfg.language, cfg.translate, threads, cfg.prompt)
+            val decodeMs = clock() - t0
+            if (r.error != null) { fail("Whisper: ${r.error}"); return }
+            val kept = r.segments.filter { it.noSpeech <= cfg.noSpeechThreshold && it.text.isNotBlank() }
+            val text = kept.joinToString(" ") { it.text.trim() }.trim()
+            val audioMs = item.pcm.size * 1000L / SAMPLE_RATE
+            val decodedMs = pcm.size * 1000L / SAMPLE_RATE
+            val t = Transcript(
+                id = nextId++, sessionId = job.sessionId, deviceId = cfg.deviceId,
+                audioStart = item.audioStart + offsetMs, audioEnd = item.audioStart + offsetMs + decodedMs,
+                text = text, language = r.language,
+                segments = kept.map { it.copy(startMs = it.startMs + offsetMs, endMs = it.endMs + offsetMs) },
+                trigger = job.trigger, audioMs = audioMs, decodedMs = decodedMs, decodeMs = decodeMs,
+                dropped = r.segments.size - kept.size, keyword = job.keyword,
+            )
+            result = t
+            _transcripts.update { (listOf(t) + it).take(cfg.keepTranscripts) }
+            _snapshot.update {
+                it.copy(transcribed = it.transcribed + 1, audioSecondsTotal = it.audioSecondsTotal + decodedMs / 1000.0,
+                    decodeSecondsTotal = it.decodeSecondsTotal + decodeMs / 1000.0, lastDecodeMs = decodeMs, lastAudioMs = decodedMs)
+            }
+            val rtf = if (decodedMs > 0) decodeMs.toDouble() / decodedMs else 0.0
+            log(LogLevel.INFO, "#${t.id} [${t.language}] \"${t.text.ifEmpty { "(nothing)" }}\" · ${(decodedMs / 1000.0).fmt(1)} s in $decodeMs ms (×${rtf.fmt(2)})")
+            if (cfg.transcriptUrl.isNotBlank()) scope.launch {
+                try { va.postTranscript(cfg.transcriptUrl, t) }
+                catch (e: Exception) { log(LogLevel.WARN, "Forwarding transcript failed: ${e.message}") }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            fail("Transcription failed: ${e.message ?: e::class.simpleName}")
+        } finally {
+            item.result?.complete(result)
+            bumpQueue(-1)
+        }
+    }
+
+    private fun bumpQueue(d: Int) = _snapshot.update {
+        val q = (it.queue + d).coerceAtLeast(0)
+        it.copy(queue = q, state = if (q == 0 && it.state != VpuState.ERROR) VpuState.IDLE else it.state)
+    }
+
+    private fun setState(s: VpuState) = _snapshot.update { it.copy(state = s) }
+
+    private fun fail(msg: String) {
+        _snapshot.update { it.copy(failed = it.failed + 1, lastError = msg) }
+        log(LogLevel.ERROR, msg)
+    }
+
+    fun log(level: LogLevel, message: String) {
+        val e = LogEntry(clock(), level, message)
+        _log.update { (it + e).takeLast(300) }
+        _logEvents.tryEmit(e)
+    }
+
+    fun close() {
+        scope.cancel()
+        va.close()
+        stt.close()
+    }
+
+    private fun msToSamples(ms: Long) = (ms * SAMPLE_RATE / 1000).toInt()
+
+    private companion object {
+        const val MIN_SAMPLES = SAMPLE_RATE * 11 / 10
+    }
+}

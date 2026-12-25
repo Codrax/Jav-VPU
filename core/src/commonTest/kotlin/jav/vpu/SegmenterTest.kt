@@ -1,0 +1,67 @@
+package jav.vpu
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+class SegmenterTest {
+    private fun ev(event: String, t: Long, session: String = "s1", rewake: Boolean? = null) =
+        VaEvent(event = event, sessionId = session, timestamp = t, rewake = rewake, keyword = "jav",
+            controlUrl = "http://va", recentAudioMs = 20_000)
+
+    private val seg = Segmenter { 8_000 }
+
+    @Test fun firstUtteranceIncludesPreRoll() {
+        assertTrue(seg.onEvent(ev("wake", 100_000)).isEmpty())
+        val jobs = seg.onEvent(ev("speech_end", 103_000))
+        assertEquals(1, jobs.size)
+        assertEquals(92_000, jobs[0].from)
+        assertEquals(103_000, jobs[0].to)
+        assertEquals("speech_end", jobs[0].trigger)
+        assertEquals("http://va", jobs[0].controlUrl)
+    }
+
+    @Test fun continuationStartsWhereLastEnded() {
+        seg.onEvent(ev("wake", 100_000))
+        seg.onEvent(ev("speech_end", 103_000))
+        assertTrue(seg.onEvent(ev("speech_resume", 110_000)).isEmpty())
+        val jobs = seg.onEvent(ev("speech_end", 114_000))
+        assertEquals(103_000, jobs.single().from)
+        assertEquals(114_000, jobs.single().to)
+    }
+
+    @Test fun sleepAfterSilenceFlushesNothing() {
+        seg.onEvent(ev("wake", 100_000))
+        seg.onEvent(ev("speech_end", 103_000))
+        assertTrue(seg.onEvent(ev("sleep", 163_000)).isEmpty())
+        assertEquals(null, seg.currentSession)
+    }
+
+    @Test fun sleepWhileTalkingFlushesTheRest() {
+        seg.onEvent(ev("wake", 100_000))
+        val jobs = seg.onEvent(ev("sleep", 105_000))
+        assertEquals(92_000, jobs.single().from)
+        assertEquals("sleep", jobs.single().trigger)
+    }
+
+    @Test fun rewakeKeepsTheUtterance() {
+        seg.onEvent(ev("wake", 100_000))
+        seg.onEvent(ev("speech_end", 103_000))
+        assertTrue(seg.onEvent(ev("wake", 108_000, rewake = true)).isEmpty())
+        assertEquals(103_000, seg.onEvent(ev("speech_end", 110_000)).single().from)
+    }
+
+    @Test fun newSessionFlushesTheOldOneIfTalking() {
+        seg.onEvent(ev("wake", 100_000))
+        val jobs = seg.onEvent(ev("wake", 104_000, session = "s2"))
+        assertEquals("s1", jobs.single().sessionId)
+        assertEquals("s2", seg.currentSession)
+        assertEquals(96_000, seg.onEvent(ev("speech_end", 106_000, session = "s2")).single().from)
+    }
+
+    @Test fun speechEndForUnknownSessionIsAdopted() {
+        val jobs = seg.onEvent(ev("speech_end", 50_000, session = "x"))
+        assertEquals(40_000, jobs.single().from)
+        assertEquals("x", seg.currentSession)
+    }
+}

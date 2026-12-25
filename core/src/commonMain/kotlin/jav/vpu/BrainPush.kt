@@ -45,6 +45,7 @@ class BrainPush(scope: CoroutineScope, private val url: () -> String, private va
     fun session(e: VaEvent) = send(buildJsonObject {
         put("type", JsonPrimitive("session")); put("sessionId", JsonPrimitive(e.sessionId)); put("deviceId", JsonPrimitive(e.deviceId))
         put("timestamp", JsonPrimitive(e.timestamp)); put("event", JsonPrimitive(e.event)); e.keyword?.let { put("keyword", JsonPrimitive(it)) }
+        e.score?.let { put("score", JsonPrimitive(it)) }   // wake word confidence: the proxy's referee picks who answers
     })
 
     fun live(l: LiveTranscript, deviceId: String, now: Long) = send(buildJsonObject {

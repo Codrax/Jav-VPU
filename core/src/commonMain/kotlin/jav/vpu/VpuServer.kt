@@ -23,7 +23,8 @@ import io.ktor.server.routing.routing
  *   GET  /status
  *   POST /vpu/events                 – events from voice activation
  *   GET  /transcripts?after=<id>     – transcripts newer than id, oldest first
- *   POST /transcribe                 – body: 16 kHz mono s16 WAV → Transcript (testing)
+ *   GET  /live                       – the utterance in progress (live words), 204 if none
+ *   POST /transcribe[?fast=true]     – body: 16 kHz mono s16 WAV → Transcript (testing); fast → LiveTranscript
  */
 class VpuServer(private val vpu: VpuEngine) {
     private var server: EmbeddedServer<*, *>? = null
@@ -50,12 +51,21 @@ class VpuServer(private val vpu: VpuEngine) {
                     val after = call.request.queryParameters["after"]?.toLongOrNull() ?: 0L
                     call.respond(vpu.transcripts.value.filter { it.id > after }.reversed())
                 }
+                get("/live") {
+                    if (!authorized()) return@get
+                    val l = vpu.live.value
+                    if (l == null) call.respond(HttpStatusCode.NoContent) else call.respond(l)
+                }
                 post("/transcribe") {
                     if (!authorized()) return@post
                     val pcm = try {
                         Wav.decode(call.receive<ByteArray>())
                     } catch (ex: Exception) {
                         call.respondText("expected a 16 kHz mono 16-bit WAV body: ${ex.message}", status = HttpStatusCode.BadRequest)
+                        return@post
+                    }
+                    if (call.request.queryParameters["fast"] == "true") {
+                        call.respond(vpu.transcribeFast(pcm))
                         return@post
                     }
                     val t = vpu.transcribeNow(pcm)

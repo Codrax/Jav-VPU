@@ -22,7 +22,7 @@ object WhisperNative {
     external fun free(ctx: Long)
     external fun systemInfo(): String
     external fun isMultilingual(ctx: Long): Boolean
-    external fun transcribe(ctx: Long, pcm: FloatArray, language: String, threads: Int, translate: Boolean, prompt: String): String
+    external fun transcribe(ctx: Long, pcm: FloatArray, language: String, threads: Int, translate: Boolean, prompt: String, audioCtx: Int): String
 }
 
 @Serializable
@@ -36,8 +36,10 @@ class WhisperSpeechToText private constructor(private var ctx: Long, modelName: 
     override val name = "whisper.cpp · $modelName" + if (WhisperNative.isMultilingual(ctx)) " · multilingual" else " · English-only"
     override val loaded get() = ctx != 0L
 
-    override fun transcribe(pcm: FloatArray, language: String, translate: Boolean, threads: Int, prompt: String): SttResult {
-        val json = WhisperNative.transcribe(ctx, pcm, language, threads, translate, prompt)
+    override fun transcribe(pcm: FloatArray, language: String, translate: Boolean, threads: Int, prompt: String, fast: Boolean): SttResult {
+        // Encoder frames: 50 per second of audio (1500 = 30 s). Fast mode encodes just enough, plus headroom.
+        val audioCtx = if (fast) minOf(1500, (pcm.size * 50 / 16_000) + FAST_CTX_HEADROOM) else 0
+        val json = WhisperNative.transcribe(ctx, pcm, language, threads, translate, prompt, audioCtx)
         val r = VpuJson.decodeFromString(NativeResult.serializer(), json)
         // t0/t1 come in 10 ms units, noSpeech in 1/10000
         return SttResult(r.language, r.segments.map { TranscriptSegment(it.t0 * 10, it.t1 * 10, it.text, it.noSpeech / 10_000f) }, r.error)
@@ -49,6 +51,9 @@ class WhisperSpeechToText private constructor(private var ctx: Long, modelName: 
     }
 
     companion object {
+        /** Extra encoder frames in fast mode; too tight and Whisper drops the last words. */
+        var FAST_CTX_HEADROOM = 64
+
         /** Loads the library and the model; on failure returns a [MissingSpeechToText] saying why. */
         fun open(modelPath: String, log: (String) -> Unit = {}): SpeechToText {
             try {

@@ -64,4 +64,16 @@ class SegmenterTest {
         assertEquals(40_000, jobs.single().from)
         assertEquals("x", seg.currentSession)
     }
+
+    @Test fun liveOnlyWhileTalking() {
+        assertEquals(null, seg.live(100_000))
+        seg.onEvent(ev("wake", 100_000))
+        assertEquals(92_000, seg.live(101_000)!!.from)
+        seg.onEvent(ev("speech_end", 103_000))
+        assertEquals(null, seg.live(104_000))
+        seg.onEvent(ev("speech_resume", 110_000))
+        val l = seg.live(111_000)!!
+        assertEquals(103_000, l.from)
+        assertEquals(111_000, l.to)
+    }
 }

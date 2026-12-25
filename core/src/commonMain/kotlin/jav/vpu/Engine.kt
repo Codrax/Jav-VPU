@@ -8,6 +8,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -36,6 +37,9 @@ data class VpuSnapshot(
     val lastError: String? = null,
     val sttName: String = "",
     val modelLoaded: Boolean = false,
+    /** Live (partial) decoding: passes run and the last one's decode time. */
+    val livePasses: Int = 0,
+    val lastLiveMs: Long? = null,
 )
 
 /**
@@ -43,6 +47,9 @@ data class VpuSnapshot(
  *
  * VA events → [Segmenter] → fetch the utterance from VA's ring buffer right away (it only keeps ~20 s)
  * → queue → Whisper, one at a time → [transcripts] (+ optional POST to `transcriptUrl`).
+ *
+ * Live: while the user talks, every `liveIntervalMs` the utterance so far is fetched and decoded in Whisper's
+ * fast mode → [live]. The final transcript replaces it at speech end. Finals always go first.
  */
 class VpuEngine(
     initialConfig: VpuConfig,
@@ -63,6 +70,10 @@ class VpuEngine(
     /** Newest first. */
     val transcripts: StateFlow<List<Transcript>> = _transcripts.asStateFlow()
 
+    private val _live = MutableStateFlow<LiveTranscript?>(null)
+    /** The utterance in progress, or null. */
+    val live: StateFlow<LiveTranscript?> = _live.asStateFlow()
+
     private val _log = MutableStateFlow<List<LogEntry>>(emptyList())
     val log: StateFlow<List<LogEntry>> = _log.asStateFlow()
     private val _logEvents = MutableSharedFlow<LogEntry>(extraBufferCapacity = 256)
@@ -73,7 +84,10 @@ class VpuEngine(
     private val fetchQueue = Channel<SegmentJob>(Channel.UNLIMITED)
     private val decodeQueue = Channel<DecodeItem>(Channel.UNLIMITED)
     private val va = VaClient()
+    /** whisper.cpp's context is single-threaded: finals and live passes take turns. */
+    private val sttLock = Mutex()
     private var nextId = 1L
+    private var liveRevision = 0L
 
     private class DecodeItem(
         val pcm: FloatArray, val audioStart: Long, val job: SegmentJob,
@@ -85,6 +99,7 @@ class VpuEngine(
     init {
         scope.launch { for (job in fetchQueue) fetch(job) }
         scope.launch { for (item in decodeQueue) decode(item) }
+        scope.launch { liveLoop() }
         log(LogLevel.INFO, "Speech-to-text: ${stt.name}" + if (stt.loaded) " · $threads threads" else "")
     }
 
@@ -115,6 +130,17 @@ class VpuEngine(
         decodeQueue.send(DecodeItem(pcm, job.from, job, done))
         bumpQueue(+1)
         return done.await()
+    }
+
+    /** One fast (live-mode) pass on uploaded audio: for measuring live speed on a device. */
+    suspend fun transcribeFast(pcm: FloatArray): LiveTranscript {
+        val cfg = _config.value
+        val now = clock()
+        val input = if (pcm.size < MIN_SAMPLES) pcm.copyOf(MIN_SAMPLES) else pcm
+        val t0 = clock()
+        val r = sttLock.withLock { stt.transcribe(input, cfg.language, cfg.translate, threads, cfg.prompt, fast = true) }
+        val text = collapseRepeats(r.segments.joinToString(" ") { it.text.trim() }.trim())
+        return LiveTranscript(null, r.error ?: text, now - pcm.size * 1000L / SAMPLE_RATE, now, clock() - t0, 0)
     }
 
     fun updateConfig(c: VpuConfig) {
@@ -182,7 +208,7 @@ class VpuEngine(
             if (pcm.size < MIN_SAMPLES) pcm = pcm.copyOf(MIN_SAMPLES)
             setState(VpuState.TRANSCRIBING)
             val t0 = clock()
-            val r = stt.transcribe(pcm, cfg.language, cfg.translate, threads, cfg.prompt)
+            val r = sttLock.withLock { stt.transcribe(pcm, cfg.language, cfg.translate, threads, cfg.prompt) }
             val decodeMs = clock() - t0
             if (r.error != null) { fail("Whisper: ${r.error}"); return }
             val kept = r.segments.filter { it.noSpeech <= cfg.noSpeechThreshold && it.text.isNotBlank() }
@@ -214,9 +240,57 @@ class VpuEngine(
         } catch (e: Throwable) {
             fail("Transcription failed: ${e.message ?: e::class.simpleName}")
         } finally {
+            // The final transcript replaces the live text of the same utterance.
+            if (job.sessionId != null) _live.update { if (it != null && it.audioStart == job.from) null else it }
             item.result?.complete(result)
             bumpQueue(-1)
         }
+    }
+
+    // ------------------------------------------------------------ live
+
+    private suspend fun liveLoop() {
+        while (true) {
+            val interval = _config.value.liveIntervalMs
+            if (interval <= 0 || !stt.loaded) { delay(500); continue }
+            delay(interval)
+            val job = segLock.withLock { segmenter.live(clock()) }
+            if (job == null) {
+                // Nobody talking and nothing waiting for a final: drop stale live text (e.g. session ended in silence).
+                if (_snapshot.value.queue == 0 && segmenter.currentSession == null) _live.value = null
+                continue
+            }
+            if (_snapshot.value.queue > 0) continue   // a final is waiting: it goes first
+            try {
+                livePass(job)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                log(LogLevel.DEBUG, "Live pass skipped: ${e.message ?: e::class.simpleName}")
+            }
+        }
+    }
+
+    private suspend fun livePass(job: SegmentJob) {
+        val cfg = _config.value
+        val ring = job.ringMs.takeIf { it > 0 } ?: Segmenter.DEFAULT_RING_MS
+        var pcm = va.recentAudio(job.controlUrl ?: cfg.vaControlUrl, cfg.vaControlToken, minOf(job.to - job.from, ring))
+        val audioStart = job.to - pcm.size * 1000L / SAMPLE_RATE
+        if (cfg.trimSilence) {
+            val r = AudioMath.speechRange(pcm, marginMs = 200)
+            pcm = pcm.copyOfRange(r.first, r.last + 1)
+        }
+        if (pcm.size < MIN_SAMPLES) pcm = pcm.copyOf(MIN_SAMPLES)
+        val t0 = clock()
+        val r = sttLock.withLock { stt.transcribe(pcm, cfg.language, cfg.translate, threads, cfg.prompt, fast = true) }
+        val ms = clock() - t0
+        _snapshot.update { it.copy(livePasses = it.livePasses + 1, lastLiveMs = ms) }
+        if (r.error != null) return
+        // Only publish if this utterance is still the one being spoken (its final may already be queued).
+        val still = segLock.withLock { segmenter.live(clock()) }
+        if (still == null || still.from != job.from) return
+        val text = collapseRepeats(r.segments.filter { it.noSpeech <= cfg.noSpeechThreshold }.joinToString(" ") { it.text.trim() }.trim())
+        _live.value = LiveTranscript(job.sessionId, text, job.from, job.to, ms, ++liveRevision)
     }
 
     private fun bumpQueue(d: Int) = _snapshot.update {

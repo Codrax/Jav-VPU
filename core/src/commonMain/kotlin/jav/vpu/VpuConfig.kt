@@ -26,6 +26,8 @@ data class VpuConfig(
     val threads: Int = 0,
     /** Audio before the wake word that belongs to the first utterance ("Yo, can you change this song, Jav?"). */
     val preRollMs: Long = 8_000,
+    /** Live transcription while the user talks: how often to re-decode the utterance so far. 0 = off. */
+    val liveIntervalMs: Long = 500,
     /** Segments whose no-speech probability is above this are dropped (Whisper hallucinates on noise). */
     val noSpeechThreshold: Float = 0.6f,
     /** Trim quiet audio at both ends before decoding (relative to the loudest part). */

@@ -37,11 +37,21 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import jav.vpu.LiveTranscript
 import jav.vpu.LogEntry
 import jav.vpu.LogLevel
 import jav.vpu.Transcript
@@ -75,6 +85,7 @@ fun VpuDebugScreen(
 ) {
     val snap by engine.snapshot.collectAsState()
     val transcripts by engine.transcripts.collectAsState()
+    val live by engine.live.collectAsState()
     val log by engine.log.collectAsState()
     val config by engine.config.collectAsState()
 
@@ -94,7 +105,8 @@ fun VpuDebugScreen(
                     )
                 }
                 item { Text("Transcripts (${transcripts.size})", style = MaterialTheme.typography.titleSmall) }
-                if (transcripts.isEmpty()) item {
+                live?.let { l -> item(key = "live") { LiveCard(l) } }
+                if (transcripts.isEmpty() && live == null) item {
                     Text("Nothing yet. Say the wake word, or press \"Transcribe last 10 s\".", color = Color.Gray, fontSize = 13.sp)
                 }
                 items(transcripts.take(50), key = { it.id }) { TranscriptCard(it) }
@@ -145,6 +157,8 @@ private fun StatusCard(s: VpuSnapshot, threads: Int, cfg: VpuConfig) {
                 "from VA" to "${s.eventsReceived} events" + (s.lastEvent?.let { " · last: $it" } ?: "") + " · ${cfg.vaControlUrl}",
                 "done" to "${s.transcribed} transcripts · ${s.failed} failed" +
                     (s.lastDecodeMs?.let { " · last ${((s.lastAudioMs ?: 0) / 1000.0).fmt(1)} s in $it ms" } ?: ""),
+                "live" to (if (cfg.liveIntervalMs > 0) "every ${cfg.liveIntervalMs} ms · ${s.livePasses} passes" +
+                    (s.lastLiveMs?.let { " · last $it ms" } ?: "") else "off"),
                 "listen" to "http://${cfg.listenHost}:${cfg.listenPort}${if (cfg.authToken.isNotEmpty()) " (token)" else ""}",
             )
             for ((k, v) in lines) {
@@ -169,6 +183,46 @@ private fun Controls(onRecent: (Long) -> Unit, onClear: () -> Unit, hostActions:
         OutlinedButton(onClick = { onRecent(20_000) }) { Text("Last 20 s") }
         OutlinedButton(onClick = onClear) { Text("Clear") }
         hostActions()
+    }
+}
+
+private class WordMemory { var last: List<String> = emptyList() }
+
+/** The utterance in progress. Words that changed since the previous update are highlighted. */
+@Composable
+private fun LiveCard(l: LiveTranscript) {
+    val words = l.text.split(' ').filter { it.isNotBlank() }
+    val memory = remember { WordMemory() }
+    val stable = remember(l.revision) {
+        val n = memory.last.zip(words).takeWhile { (a, b) -> a == b }.size
+        memory.last = words
+        n
+    }
+    val pulse by rememberInfiniteTransition().animateFloat(
+        0.3f, 1f, infiniteRepeatable(tween(600), RepeatMode.Reverse),
+    )
+    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xFF1E2B24))) {
+        Column(Modifier.padding(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(9.dp).alpha(pulse).clip(CircleShape).background(Busy))
+                Spacer(Modifier.width(6.dp))
+                Text("LIVE", color = Busy, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.width(8.dp))
+                Text("${((l.audioEnd - l.audioStart) / 1000.0).fmt(1)} s · ${l.decodeMs} ms", fontSize = 11.sp,
+                    color = Color.Gray, fontFamily = FontFamily.Monospace)
+            }
+            Spacer(Modifier.height(4.dp))
+            Text(
+                buildAnnotatedString {
+                    words.forEachIndexed { i, w ->
+                        if (i > 0) append(' ')
+                        if (i < stable) append(w) else withStyle(SpanStyle(color = Busy)) { append(w) }
+                    }
+                    if (words.isEmpty()) withStyle(SpanStyle(color = Color.Gray)) { append("…") }
+                },
+                fontSize = 17.sp,
+            )
+        }
     }
 }
 
@@ -200,6 +254,7 @@ private fun ConfigCard(config: VpuConfig, onApply: (VpuConfig) -> Unit) {
     var threads by remember(config) { mutableStateOf(config.threads.toString()) }
     var preRoll by remember(config) { mutableStateOf((config.preRollMs / 1000.0).toString()) }
     var noSpeech by remember(config) { mutableStateOf(config.noSpeechThreshold.toString()) }
+    var liveMs by remember(config) { mutableStateOf(config.liveIntervalMs.toString()) }
     var va by remember(config) { mutableStateOf(config.vaControlUrl) }
     var forward by remember(config) { mutableStateOf(config.transcriptUrl) }
     var prompt by remember(config) { mutableStateOf(config.prompt) }
@@ -216,6 +271,7 @@ private fun ConfigCard(config: VpuConfig, onApply: (VpuConfig) -> Unit) {
                 OutlinedTextField(preRoll, { preRoll = it }, Modifier.weight(1f), label = { Text("pre-roll s") }, singleLine = true)
                 OutlinedTextField(noSpeech, { noSpeech = it }, Modifier.weight(1f), label = { Text("drop if no-speech >") }, singleLine = true)
             }
+            OutlinedTextField(liveMs, { liveMs = it }, Modifier.fillMaxWidth(), label = { Text("live update every ms (0 = off)") }, singleLine = true)
             OutlinedTextField(prompt, { prompt = it }, Modifier.fillMaxWidth(), label = { Text("prompt (spelling hints, e.g. names)") }, singleLine = true)
             OutlinedTextField(va, { va = it }, Modifier.fillMaxWidth(), label = { Text("voice activation URL (fallback)") }, singleLine = true)
             OutlinedTextField(forward, { forward = it }, Modifier.fillMaxWidth(), label = { Text("forward transcripts to (empty = off)") }, singleLine = true)
@@ -234,6 +290,7 @@ private fun ConfigCard(config: VpuConfig, onApply: (VpuConfig) -> Unit) {
                         vaControlUrl = va.trim(),
                         transcriptUrl = forward.trim(),
                         prompt = prompt.trim(),
+                        liveIntervalMs = liveMs.toLongOrNull()?.coerceIn(0, 10_000) ?: config.liveIntervalMs,
                         translate = translate,
                         trimSilence = trim,
                     )

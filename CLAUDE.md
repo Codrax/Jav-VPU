@@ -12,6 +12,13 @@ Its input is the **voice activation** module (`../Jav-VPU-VoiceActivation`), whi
 3. Right away pulls that audio from VA's ring buffer (`GET /audio/recent`, VA keeps only ~20 s), then queues it.
 4. Whisper (whisper.cpp, `ggml-base.bin`, multilingual) transcribes, one at a time. Results: debug UI,
    log, `GET /transcripts`, and optionally POSTed to `transcriptUrl` (the brain, later).
+5. **Live**: while the user talks (`Segmenter.live()`), every `liveIntervalMs` (500) the utterance so far is pulled
+   and decoded in Whisper's *fast mode* (`audio_ctx` sized to the audio + 64 frames, single segment, no timestamps,
+   no temperature fallback, `max_tokens` capped by duration) → `VpuEngine.live` / `GET /live` / the debug UI's
+   LIVE card (words that changed since the last update are green). The final transcript replaces it at speech end.
+   Finals have priority (`sttLock`, live skips while a final is queued). `collapseRepeats` removes Whisper loops
+   on cut-off words. The owner wants words to appear in real time; the brain should later consume live text too
+   (start thinking before the user finishes).
 
 Not yet (planned VPU features): speaker ID (owner vs guests), addressee detection ("was this said to Jav?"),
 live streaming from VA instead of pulling. Everything said in a session is transcribed for now.
@@ -49,7 +56,8 @@ curl -X POST --data-binary @clip.wav 127.0.0.1:7710/transcribe   # same, against
 ./gradlew :app-android:assembleDebug             # ~165 MB APK (148 MB is the model)
 ./gradlew :app-android:installDebug
 ```
-`--render-png out.png` renders the debug UI offscreen after 8 s and exits.
+`--render-png out.png` renders the debug UI offscreen after 8 s and exits. `--transcribe x.wav --fast [--headroom N]`
+times the live mode; `POST /transcribe?fast=true` does the same on a device (adb forward tcp:17710 tcp:7710).
 End-to-end on the PC: run the VPU, then VA with `--wav <file>` (it sends events to :7710 by default).
 printClasspath output starts with CMake's log on the first run: take the last line.
 
@@ -72,8 +80,9 @@ printClasspath output starts with CMake's log on the first run: take the last li
 - Ports: VPU = 7710 (events in). VA control = 7701.
 
 ## Measured
-- PC (8 threads): 16 s of speech in ~0.6 s; a 2 s utterance ~0.5 s (Whisper always encodes a 30 s window).
-- S23 (4 threads): 16 s in ~4.3 s. End-to-end VA → VPU on the phone works over localhost between the two APKs.
+- PC (8 threads): 16 s of speech in ~0.6 s; a 2 s utterance ~0.3–0.5 s (full mode always encodes a 30 s window).
+  Live (fast) passes: 35–120 ms → live text ~2×/s.
+- S23 (4 threads): 16 s in ~4.3 s; a 2–6 s utterance ~2.7–3 s full, **0.4–0.7 s fast** → live text ~1×/s. End-to-end VA → VPU on the phone works over localhost between the two APKs.
 - E2E test (Piper voice through VA `--wav`): "I think this playlist is getting boring. Yo, can you change the song,
   Jav?" / "And turn the volume up a little." / "Actually, make it something by Daft Punk." – each ~0.5 s after speech end.
 
@@ -81,8 +90,9 @@ printClasspath output starts with CMake's log on the first run: take the last li
 - Default `language` is **en** (owner's choice). `auto` misdetected short non-English clips (Romanian came out as
   Bulgarian on the phone); with `en`, non-English speech gets transcribed as (bad) English.
 - Utterances longer than VA's buffer (20 s) lose their start. Fix: live audio stream from VA (WebSocket).
-- Speed: try `audio_ctx` (shorter encoder window for short clips), ggml-base-q5_1 (57 MB), or a small model on
-  phones. GPU (Vulkan / Metal) is off.
+- Final passes on the phone take ~3 s after speech end (full 30 s window). Options: finals in fast mode with more
+  headroom (~4× faster, check accuracy), ggml-base-q5_1 (57 MB). GPU (Vulkan / Metal) is off.
+- Live passes re-decode the whole utterance each time (cost grows with length); fine for normal sentences.
 - Whisper hallucinates on noise sometimes; `noSpeechThreshold` + silence trimming help, a VAD gate would help more.
 - Speaker ID and addressee detection: not started.
 - iOS: not targeted yet.

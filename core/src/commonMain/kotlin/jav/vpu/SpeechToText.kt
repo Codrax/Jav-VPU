@@ -4,8 +4,8 @@ package jav.vpu
 interface SpeechToText {
     val name: String
     val loaded: Boolean
-    /** 16 kHz mono float PCM. [language]: "auto" or ISO code. */
-    fun transcribe(pcm: FloatArray, language: String, translate: Boolean, threads: Int, prompt: String = ""): SttResult
+    /** 16 kHz mono float PCM. [language]: "auto" or ISO code. [fast]: quicker, a bit less accurate (live partials). */
+    fun transcribe(pcm: FloatArray, language: String, translate: Boolean, threads: Int, prompt: String = "", fast: Boolean = false): SttResult
     fun close() {}
 }
 
@@ -15,6 +15,6 @@ data class SttResult(val language: String, val segments: List<TranscriptSegment>
 class MissingSpeechToText(private val why: String) : SpeechToText {
     override val name = "none ($why)"
     override val loaded = false
-    override fun transcribe(pcm: FloatArray, language: String, translate: Boolean, threads: Int, prompt: String) =
+    override fun transcribe(pcm: FloatArray, language: String, translate: Boolean, threads: Int, prompt: String, fast: Boolean) =
         SttResult("", emptyList(), why)
 }

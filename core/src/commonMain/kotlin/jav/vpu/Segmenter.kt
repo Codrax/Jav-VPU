@@ -28,6 +28,9 @@ class Segmenter(private val preRollMs: () -> Long) {
 
     val currentSession: String? get() = sessionId
 
+    /** The utterance being spoken right now, as a job ending at [now], or null if nobody is talking. */
+    fun live(now: Long): SegmentJob? = track?.takeIf { it.speaking && now > it.cutAt }?.let { job(it, now, "live") }
+
     fun onEvent(e: VaEvent): List<SegmentJob> {
         val t = if (e.sessionId == sessionId) track else null
         return when (e.event) {

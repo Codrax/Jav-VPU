@@ -30,6 +30,7 @@ Jav VPU (voice processing unit): Whisper transcription of everything said in a v
   --va-url <url>        override vaControlUrl
   --language <code>     override language (auto, en, ro, …)
   --transcribe <wav>    transcribe one 16 kHz WAV, print it, exit
+  --fast [--headroom N] with --transcribe: use the live-partial mode (timed; tuning)
   --render-png <file>   after 8 s, render the debug UI offscreen to a PNG and exit
 """
 
@@ -54,6 +55,16 @@ fun main(args: Array<String>) {
     startup.forEach { engine.log(LogLevel.DEBUG, it) }
 
     opts["transcribe"]?.let { path ->
+        if ("fast" in opts) {   // tuning: the live-partial mode, timed, straight on the recognizer
+            opts["headroom"]?.toIntOrNull()?.let { WhisperSpeechToText.FAST_CTX_HEADROOM = it }
+            val pcm = Wav.decode(File(path).readBytes())
+            repeat(2) {   // first run warms up
+                val t0 = System.currentTimeMillis()
+                val r = stt.transcribe(pcm, config.language, false, engine.threads, config.prompt, fast = true)
+                if (it == 1) println("[fast] ${r.segments.joinToString(" ") { s -> s.text.trim() }} (${pcm.size / 16} ms in ${System.currentTimeMillis() - t0} ms)")
+            }
+            exitProcess(0)
+        }
         val t = runBlocking { engine.transcribeNow(Wav.decode(File(path).readBytes()), "file") }
         if (t == null) { System.err.println(engine.snapshot.value.lastError); exitProcess(1) }
         println("[${t.language}] ${t.text}")
@@ -112,7 +123,7 @@ private fun saveConfig(file: File, config: VpuConfig) {
 private fun parseArgs(args: Array<String>): Map<String, String> {
     val out = mutableMapOf<String, String>()
     var i = 0
-    val flags = setOf("debug-ui", "help")
+    val flags = setOf("debug-ui", "help", "fast")
     while (i < args.size) {
         val key = args[i].removePrefix("--").removePrefix("-")
         if (key in flags || key == "h") { out[if (key == "h") "help" else key] = "true"; i++; continue }

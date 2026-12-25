@@ -70,12 +70,13 @@ JNIEXPORT jboolean JNICALL Java_jav_vpu_WhisperNative_isMultilingual(JNIEnv *, j
 
 /**
  * Transcribes 16 kHz mono float PCM. language: "auto" or an ISO code ("en", "ro", …).
+ * audio_ctx > 0: fast mode (see below); 0: full quality.
  * Returns JSON: {"language":"en","segments":[{"t0":0,"t1":230,"noSpeech":100,"text":"…"}]}
  * (t0/t1 in 10 ms units, noSpeech in 1/10000), or {"error":"…"}.
  */
 JNIEXPORT jstring JNICALL Java_jav_vpu_WhisperNative_transcribe(
         JNIEnv * env, jobject, jlong ctx_ptr, jfloatArray pcm, jstring language, jint threads,
-        jboolean translate, jstring prompt) {
+        jboolean translate, jstring prompt, jint audio_ctx) {
     auto * ctx = (whisper_context *) ctx_ptr;
     if (!ctx) return env->NewStringUTF("{\"error\":\"model not loaded\"}");
 
@@ -94,6 +95,17 @@ JNIEXPORT jstring JNICALL Java_jav_vpu_WhisperNative_transcribe(
     p.suppress_blank = true;
     p.suppress_nst = true;       // drop non-speech tokens ([music], (laughs), …)
     if (!initial.empty()) p.initial_prompt = initial.c_str();
+    if (audio_ctx > 0) {
+        // Fast mode for live partials: encode only as much of the 30 s window as the audio needs
+        // (encoder cost scales with it), one segment, no timestamps, no temperature fallback.
+        p.audio_ctx = audio_ctx;
+        p.single_segment = true;
+        p.no_timestamps = true;
+        p.temperature_inc = 0.0f;
+        // A cut-off word can send Whisper into a repetition loop ("turn the volume. turn the volume. …").
+        // People say ≲ 4 words/s; cap the tokens to what the audio can hold.
+        p.max_tokens = 16 + (int) (6LL * env->GetArrayLength(pcm) / 16000);
+    }
 
     jsize n = env->GetArrayLength(pcm);
     jfloat * data = env->GetFloatArrayElements(pcm, nullptr);

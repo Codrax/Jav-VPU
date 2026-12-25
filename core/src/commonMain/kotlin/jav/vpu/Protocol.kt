@@ -59,6 +59,19 @@ data class Transcript(
     val keyword: String? = null,
 )
 
+/** What has been said so far in the utterance in progress (fast decode, replaced by a [Transcript] at speech end). */
+@Serializable
+data class LiveTranscript(
+    val sessionId: String?,
+    val text: String,
+    /** Epoch ms of the start of the utterance and of the newest audio included. */
+    val audioStart: Long,
+    val audioEnd: Long,
+    val decodeMs: Long,
+    /** Increases with every update. */
+    val revision: Long,
+)
+
 @Serializable
 data class VpuStatus(
     val module: String = "jav-vpu",

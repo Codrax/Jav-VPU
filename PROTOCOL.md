@@ -9,7 +9,8 @@ All JSON, UTF-8. Times are Unix epoch milliseconds. Base `http://{listenHost}:{l
 | `GET /status` | state | Status |
 | `POST /vpu/events` | events from voice activation (format: `Jav-VPU-VoiceActivation/PROTOCOL.md`) | 204 |
 | `GET /transcripts?after=<id>` | transcripts with id > `after`, oldest first (in RAM, last `keepTranscripts`) | `[Transcript]` |
-| `POST /transcribe` | body: 16 kHz mono 16-bit WAV. Transcribes it now (testing) | Transcript |
+| `GET /live` | the utterance being spoken right now (live words), updated every `liveIntervalMs` | LiveTranscript, or 204 if nobody is talking |
+| `POST /transcribe[?fast=true]` | body: 16 kHz mono 16-bit WAV. Transcribes it now (testing). `fast=true`: one live-mode pass | Transcript (fast: LiveTranscript) |
 
 How events become utterances:
 - `wake` (not a rewake): an utterance starts `preRollMs` (8 s) before the event, so words said before the wake word count.
@@ -28,6 +29,12 @@ Transcript (also POSTed to `transcriptUrl` if set):
 `trigger`: `wake` (a new session cut the previous one short), `speech_end`, `sleep`, `manual` (debug button),
 `upload` (`POST /transcribe`), `file` (CLI). `segments[].startMs/endMs` are relative to `audioStart`.
 `noSpeech`: Whisper's no-speech probability; segments above `noSpeechThreshold` are dropped (`dropped` counts them).
+
+LiveTranscript (fast decode of the utterance so far; the Transcript at speech end replaces it):
+```json
+{"sessionId":"4ac808dc50","text":"Actually, make it something by","audioStart":1798211290100,"audioEnd":1798211292300,
+ "decodeMs":52,"revision":41}
+```
 
 Status:
 ```json

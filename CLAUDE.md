@@ -78,7 +78,8 @@ printClasspath output starts with CMake's log on the first run: take the last li
   Jav?" / "And turn the volume up a little." / "Actually, make it something by Daft Punk." – each ~0.5 s after speech end.
 
 ## Known limits / next steps
-- `language: auto` misdetects short non-English clips (Romanian came out as Bulgarian on the phone). Set `language`.
+- Default `language` is **en** (owner's choice). `auto` misdetected short non-English clips (Romanian came out as
+  Bulgarian on the phone); with `en`, non-English speech gets transcribed as (bad) English.
 - Utterances longer than VA's buffer (20 s) lose their start. Fix: live audio stream from VA (WebSocket).
 - Speed: try `audio_ctx` (shorter encoder window for short clips), ggml-base-q5_1 (57 MB), or a small model on
   phones. GPU (Vulkan / Metal) is off.

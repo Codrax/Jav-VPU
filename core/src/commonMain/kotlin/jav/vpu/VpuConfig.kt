@@ -17,7 +17,7 @@ data class VpuConfig(
     /** Whisper model file (relative to the model folder, or absolute). */
     val model: String = "whisper/ggml-base.bin",
     /** "auto" or an ISO-639-1 code ("en", "ro", …). */
-    val language: String = "auto",
+    val language: String = "en",
     /** Translate to English instead of transcribing. */
     val translate: Boolean = false,
     /** Text Whisper sees as "what came before": biases spelling of names it doesn't know. Empty = off. */

@@ -32,6 +32,6 @@ Transcript (also POSTed to `transcriptUrl` if set):
 Status:
 ```json
 {"module":"jav-vpu","version":"0.1.0","deviceId":"…","state":"IDLE","model":"whisper/ggml-base.bin",
- "modelLoaded":true,"language":"auto","threads":8,"sessionId":null,"queue":0,"transcripts":3,"lastTranscriptId":3,"now":…}
+ "modelLoaded":true,"language":"en","threads":8,"sessionId":null,"queue":0,"transcripts":3,"lastTranscriptId":3,"now":…}
 ```
 `state`: LOADING, IDLE, FETCHING, TRANSCRIBING, ERROR.

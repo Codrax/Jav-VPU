@@ -33,8 +33,10 @@ data class VpuConfig(
     val noSpeechThreshold: Float = 0.6f,
     /** Trim quiet audio at both ends before decoding (relative to the loudest part). */
     val trimSilence: Boolean = true,
-    /** Optional: POST every transcript (JSON) here, e.g. the AI brain. Empty = off. */
+    /** Optional: POST every transcript (JSON) here, for other listeners. Empty = off. */
     val transcriptUrl: String = "",
+    /** The AI brain: session events, live text and transcripts are pushed to {brainUrl}/brain/events. Empty = off. */
+    val brainUrl: String = "http://127.0.0.1:7740",
     /** Transcripts kept in RAM for the debug UI and GET /transcripts. */
     val keepTranscripts: Int = 200,
 )

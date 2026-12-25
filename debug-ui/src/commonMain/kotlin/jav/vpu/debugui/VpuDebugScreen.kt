@@ -255,6 +255,7 @@ private fun ConfigCard(config: VpuConfig, onApply: (VpuConfig) -> Unit) {
     var liveMs by remember(config) { mutableStateOf(config.liveIntervalMs.toString()) }
     var va by remember(config) { mutableStateOf(config.vaControlUrl) }
     var forward by remember(config) { mutableStateOf(config.transcriptUrl) }
+    var brainUrl by remember(config) { mutableStateOf(config.brainUrl) }
     var prompt by remember(config) { mutableStateOf(config.prompt) }
     var translate by remember(config) { mutableStateOf(config.translate) }
     var trim by remember(config) { mutableStateOf(config.trimSilence) }
@@ -272,7 +273,8 @@ private fun ConfigCard(config: VpuConfig, onApply: (VpuConfig) -> Unit) {
             OutlinedTextField(liveMs, { liveMs = it }, Modifier.fillMaxWidth(), label = { Text("live update every ms (0 = off)") }, singleLine = true)
             OutlinedTextField(prompt, { prompt = it }, Modifier.fillMaxWidth(), label = { Text("prompt (spelling hints, e.g. names)") }, singleLine = true)
             OutlinedTextField(va, { va = it }, Modifier.fillMaxWidth(), label = { Text("voice activation URL (fallback)") }, singleLine = true)
-            OutlinedTextField(forward, { forward = it }, Modifier.fillMaxWidth(), label = { Text("forward transcripts to (empty = off)") }, singleLine = true)
+            OutlinedTextField(brainUrl, { brainUrl = it }, Modifier.fillMaxWidth(), label = { Text("AI brain URL (empty = off)") }, singleLine = true)
+            OutlinedTextField(forward, { forward = it }, Modifier.fillMaxWidth(), label = { Text("also forward transcripts to (empty = off)") }, singleLine = true)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Switch(translate, { translate = it }); Spacer(Modifier.width(8.dp)); Text("translate to English", fontSize = 13.sp)
                 Spacer(Modifier.width(20.dp))
@@ -287,6 +289,7 @@ private fun ConfigCard(config: VpuConfig, onApply: (VpuConfig) -> Unit) {
                         noSpeechThreshold = noSpeech.toFloatOrNull()?.coerceIn(0f, 1f) ?: config.noSpeechThreshold,
                         vaControlUrl = va.trim(),
                         transcriptUrl = forward.trim(),
+                        brainUrl = brainUrl.trim(),
                         prompt = prompt.trim(),
                         liveIntervalMs = liveMs.toLongOrNull()?.coerceIn(0, 10_000) ?: config.liveIntervalMs,
                         translate = translate,

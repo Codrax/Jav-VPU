@@ -11,7 +11,8 @@ Its input is the **voice activation** module (`../Jav-VPU-VoiceActivation`), whi
    `sleep` while the user is still talking flushes the rest.
 3. Right away pulls that audio from VA's ring buffer (`GET /audio/recent`, VA keeps only ~20 s), then queues it.
 4. Whisper (whisper.cpp, `ggml-base.en.bin`, English only) transcribes, one at a time. Results: debug UI,
-   log, `GET /transcripts`, and optionally POSTed to `transcriptUrl` (the brain, later).
+   log, `GET /transcripts`, pushed to the brain (`brainUrl`, BrainPush.kt: session events + live text +
+   transcripts, one ordered queue) and optionally POSTed to `transcriptUrl`.
 5. **Live**: while the user talks (`Segmenter.live()`), every `liveIntervalMs` (500) the utterance so far is pulled
    and decoded in Whisper's *fast mode* (`audio_ctx` sized to the audio + 64 frames, single segment, no timestamps,
    no temperature fallback, `max_tokens` capped by duration) → `VpuEngine.live` / `GET /live` / the debug UI's

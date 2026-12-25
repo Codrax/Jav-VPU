@@ -19,6 +19,10 @@ How events become utterances:
 - `speech_resume`: the user talks again.
 - `sleep` while the user was talking (no `speech_end` since): what's left is transcribed.
 
+To the brain (`brainUrl`, default `http://127.0.0.1:7740`, empty = off): every VA event, live text and
+transcript is POSTed to `{brainUrl}/brain/events` in order (format: `Jav-Brain/PROTOCOL.md`). If the brain
+isn't running, that's logged once and retried quietly.
+
 Transcript (also POSTed to `transcriptUrl` if set):
 ```json
 {"id":3,"sessionId":"075175b6e710","deviceId":"codrut-desktop","audioStart":1798210690100,"audioEnd":1798210692600,

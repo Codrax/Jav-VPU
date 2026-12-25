@@ -84,6 +84,7 @@ class VpuEngine(
     private val fetchQueue = Channel<SegmentJob>(Channel.UNLIMITED)
     private val decodeQueue = Channel<DecodeItem>(Channel.UNLIMITED)
     private val va = VaClient()
+    private val brain by lazy { BrainPush(scope, { _config.value.brainUrl }, ::log) }
     /** whisper.cpp's context is single-threaded: finals and live passes take turns. */
     private val sttLock = Mutex()
     private var nextId = 1L
@@ -114,6 +115,7 @@ class VpuEngine(
         }
         log(LogLevel.DEBUG, "VA ${e.event}" + (e.keyword?.let { " ($it)" } ?: "") + " · session ${e.sessionId}")
         jobs.forEach { enqueueFetch(it) }
+        brain.session(e)
     }
 
     /** Transcribe the last [ms] of VA audio now, without a wake word (debug button). */
@@ -231,6 +233,7 @@ class VpuEngine(
             }
             val rtf = if (decodedMs > 0) decodeMs.toDouble() / decodedMs else 0.0
             log(LogLevel.INFO, "#${t.id} [${t.language}] \"${t.text.ifEmpty { "(nothing)" }}\" · ${(decodedMs / 1000.0).fmt(1)} s in $decodeMs ms (×${rtf.fmt(2)})")
+            if (t.text.isNotBlank()) brain.transcript(t, clock())
             if (cfg.transcriptUrl.isNotBlank()) scope.launch {
                 try { va.postTranscript(cfg.transcriptUrl, t) }
                 catch (e: Exception) { log(LogLevel.WARN, "Forwarding transcript failed: ${e.message}") }
@@ -290,7 +293,9 @@ class VpuEngine(
         val still = segLock.withLock { segmenter.live(clock()) }
         if (still == null || still.from != job.from) return
         val text = collapseRepeats(r.segments.filter { it.noSpeech <= cfg.noSpeechThreshold }.joinToString(" ") { it.text.trim() }.trim())
-        _live.value = LiveTranscript(job.sessionId, text, job.from, job.to, ms, ++liveRevision)
+        val l = LiveTranscript(job.sessionId, text, job.from, job.to, ms, ++liveRevision)
+        _live.value = l
+        if (text.isNotBlank()) brain.live(l, cfg.deviceId, clock())
     }
 
     private fun bumpQueue(d: Int) = _snapshot.update {
@@ -314,6 +319,7 @@ class VpuEngine(
     fun close() {
         scope.cancel()
         va.close()
+        brain.close()
         stt.close()
     }
 

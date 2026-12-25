@@ -83,8 +83,11 @@ class VpuEngine(
     private val segLock = Mutex()
     private val fetchQueue = Channel<SegmentJob>(Channel.UNLIMITED)
     private val decodeQueue = Channel<DecodeItem>(Channel.UNLIMITED)
-    private val va = VaClient()
-    private val brain by lazy { BrainPush(scope, { _config.value.brainUrl }, ::log) }
+    /** Voice activation's WebSocket (it connects to us): events in, audio on request, commands out. */
+    val vaLink = VaLink(::log) { onVaEvent(it) }
+    /** The brain's WebSocket: events out; extend / end commands back, passed on to voice activation. */
+    val brain by lazy { BrainPush(scope, { _config.value.brainUrl }, ::log) { cmd -> if (!vaLink.command(cmd)) log(LogLevel.WARN, "Brain command dropped: voice activation isn't connected") } }
+    private val forward = TranscriptForward()
     /** whisper.cpp's context is single-threaded: finals and live passes take turns. */
     private val sttLock = Mutex()
     private var nextId = 1L
@@ -103,6 +106,7 @@ class VpuEngine(
         scope.launch { for (job in fetchQueue) fetch(job) }
         scope.launch { for (item in decodeQueue) decode(item) }
         scope.launch { liveLoop() }
+        brain.connected   // open the brain's socket now, not at the first event
         log(LogLevel.INFO, "Speech-to-text: ${stt.name}" + if (stt.loaded) " · $threads threads" else "")
     }
 
@@ -123,14 +127,14 @@ class VpuEngine(
     /** Transcribe the last [ms] of VA audio now, without a wake word (debug button). */
     fun transcribeRecent(ms: Long) {
         val now = clock()
-        enqueueFetch(SegmentJob(null, now - ms, now, "manual", null, null, Segmenter.DEFAULT_RING_MS))
+        enqueueFetch(SegmentJob(null, now - ms, now, "manual", null, Segmenter.DEFAULT_RING_MS))
     }
 
     /** Transcribe uploaded audio (POST /transcribe) and wait for the result. */
     suspend fun transcribeNow(pcm: FloatArray, trigger: String = "upload"): Transcript? {
         val now = clock()
         val done = CompletableDeferred<Transcript?>()
-        val job = SegmentJob(null, now - pcm.size * 1000L / SAMPLE_RATE, now, trigger, null, null, 0)
+        val job = SegmentJob(null, now - pcm.size * 1000L / SAMPLE_RATE, now, trigger, null, 0)
         decodeQueue.send(DecodeItem(pcm, job.from, job, done))
         bumpQueue(+1)
         return done.await()
@@ -173,14 +177,13 @@ class VpuEngine(
 
     private suspend fun fetch(job: SegmentJob) {
         val cfg = _config.value
-        val base = job.controlUrl ?: cfg.vaControlUrl
         setState(VpuState.FETCHING)
         try {
             val now = clock()
             val wantMs = now - job.from
             val ring = job.ringMs.takeIf { it > 0 } ?: Segmenter.DEFAULT_RING_MS
             if (wantMs > ring) log(LogLevel.WARN, "Utterance longer than VA keeps (${(wantMs / 1000.0).fmt(1)} s > ${ring / 1000} s): the start is lost")
-            val audio = va.recentAudio(base, cfg.vaControlToken, minOf(wantMs, ring))
+            val audio = vaLink.recentAudio(minOf(wantMs, ring))
             // The buffer ends at ~now. Cut [from, to) out of it.
             val endIdx = (audio.size - msToSamples(now - job.to)).coerceIn(0, audio.size)
             val startIdx = (endIdx - msToSamples(job.to - job.from)).coerceIn(0, endIdx)
@@ -191,7 +194,7 @@ class VpuEngine(
             throw e
         } catch (e: Exception) {
             bumpQueue(-1)
-            fail("Couldn't get audio from VA at $base: ${e.message ?: e::class.simpleName}")
+            fail("Couldn't get audio from voice activation: ${e.message ?: e::class.simpleName}")
         }
     }
 
@@ -239,7 +242,7 @@ class VpuEngine(
             log(LogLevel.INFO, "#${t.id} [${t.language}] \"${t.text.ifEmpty { "(nothing)" }}\" · ${(decodedMs / 1000.0).fmt(1)} s in $decodeMs ms (×${rtf.fmt(2)})")
             if (t.text.isNotBlank()) brain.transcript(t, clock())
             if (cfg.transcriptUrl.isNotBlank()) scope.launch {
-                try { va.postTranscript(cfg.transcriptUrl, t) }
+                try { forward.post(cfg.transcriptUrl, t) }
                 catch (e: Exception) { log(LogLevel.WARN, "Forwarding transcript failed: ${e.message}") }
             }
         } catch (e: CancellationException) {
@@ -281,7 +284,7 @@ class VpuEngine(
     private suspend fun livePass(job: SegmentJob) {
         val cfg = _config.value
         val ring = job.ringMs.takeIf { it > 0 } ?: Segmenter.DEFAULT_RING_MS
-        var pcm = va.recentAudio(job.controlUrl ?: cfg.vaControlUrl, cfg.vaControlToken, minOf(job.to - job.from, ring))
+        var pcm = vaLink.recentAudio(minOf(job.to - job.from, ring))
         val audioStart = job.to - pcm.size * 1000L / SAMPLE_RATE
         if (cfg.trimSilence) {
             val r = AudioMath.speechRange(pcm, marginMs = 200)
@@ -323,8 +326,8 @@ class VpuEngine(
 
     fun close() {
         scope.cancel()
-        va.close()
         brain.close()
+        forward.close()
         stt.close()
     }
 

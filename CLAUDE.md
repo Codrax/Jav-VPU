@@ -5,14 +5,16 @@ brings together. This repo is the **VPU** (voice processing unit). Overall archi
 Its input is the **voice activation** module (`../Jav-VPU-VoiceActivation`), which owns the mic.
 
 ## What it does (v0.1: transcription only)
-1. Listens on `127.0.0.1:7710` for voice activation (VA) events (`POST /vpu/events`, VA's PROTOCOL.md).
+1. Listens on `127.0.0.1:7710`; voice activation (VA) connects its WebSocket to `/va` and keeps it open (`VaLink`):
+   events in, audio on request, session commands out (VA's PROTOCOL.md).
 2. `Segmenter` turns session events into utterances: `wake` starts one `preRollMs` (8 s) *before* the wake word
    (so "Yo, can you change this song, Jav?" is whole), each `speech_end` closes one, the next starts there;
    `sleep` while the user is still talking flushes the rest.
-3. Right away pulls that audio from VA's ring buffer (`GET /audio/recent`, VA keeps only ~20 s), then queues it.
+3. Right away asks VA for that audio over the socket (VA keeps only ~20 s in RAM), then queues it.
 4. Whisper (whisper.cpp, `ggml-base.en.bin`, English only) transcribes, one at a time. Results: debug UI,
-   log, `GET /transcripts`, pushed to the brain (`brainUrl`, BrainPush.kt: session events + live text +
-   transcripts, one ordered queue) and optionally POSTed to `transcriptUrl`.
+   log, `GET /transcripts`, pushed to the brain over a WebSocket the VPU keeps open (`brainUrl`, BrainPush.kt:
+   session events + live text + transcripts in order; the brain's extend / end come back and go on to VA) and
+   optionally POSTed to `transcriptUrl`.
 5. **Live**: while the user talks (`Segmenter.live()`), every `liveIntervalMs` (500) the utterance so far is pulled
    and decoded in Whisper's *fast mode* (`audio_ctx` sized to the audio + 64 frames, single segment, no timestamps,
    no temperature fallback, `max_tokens` capped by duration) → `VpuEngine.live` / `GET /live` / the debug UI's
@@ -30,7 +32,7 @@ Wire format: **PROTOCOL.md**. VA's side: `../Jav-VPU-VoiceActivation/PROTOCOL.md
 ```
 core/            KMP (jvm + android). All logic, no UI.
   src/commonMain   VpuConfig, Protocol (VaEvent, Transcript), Segmenter (pure), VpuEngine (fetch → decode queues),
-                   VaClient (Ktor client), VpuServer (Ktor CIO), Wav/AudioMath (decode, silence trim)
+                   VaLink (VA's socket), BrainPush (socket to the brain), VpuServer (Ktor CIO), Wav/AudioMath
   src/whisperShared  WhisperNative (JNI) + WhisperSpeechToText. Plain folder compiled into BOTH jvmMain and
                    androidMain (same JNI signature on both). Not a KMP source set.
   src/commonTest   Segmenter + audio tests
@@ -59,7 +61,8 @@ curl -X POST --data-binary @clip.wav 127.0.0.1:7710/transcribe   # same, against
 ```
 `--render-png out.png` renders the debug UI offscreen after 8 s and exits. `--transcribe x.wav --fast [--headroom N]`
 times the live mode; `POST /transcribe?fast=true` does the same on a device (adb forward tcp:17710 tcp:7710).
-End-to-end on the PC: run the VPU, then VA with `--wav <file>` (it sends events to :7710 by default).
+End-to-end on the PC: run the VPU, then VA with `--wav <file>` (it connects to ws://127.0.0.1:7710/va by default).
+VA's `training/out/test_positives.wav` wakes reliably; synthetic "Hey Jav" clips often don't.
 printClasspath output starts with CMake's log on the first run: take the last line.
 
 ## Environment facts (this PC)
@@ -81,7 +84,7 @@ printClasspath output starts with CMake's log on the first run: take the last li
 - Whisper `prompt` defaults to "Jav, Javy, Jarvis." so it spells the wake word instead of "Jove".
 - whisper.cpp is built Release even in debug APKs (it's unusable unoptimized). arm64 build targets
   armv8.2-a+fp16+dotprod (S23 and most phones since 2018). No OpenMP (ggml thread pool), so nothing extra to ship.
-- Ports: VPU = 7710 (events in). VA control = 7701.
+- Ports: VPU = 7710 (`/va` WebSocket, HTTP API). It dials the brain (7740, `/vpu`). VA has no port any more.
 
 ## Model choice (2026-12-25)
 Owner asked for better letters/numbers ("S2" came out as "AS TO"). Test set: 108 Piper clips with letters/numbers
@@ -115,7 +118,7 @@ Owner asked for better letters/numbers ("S2" came out as "AS TO"). Test set: 108
 ## Known limits / next steps
 - Default `language` is **en** (owner's choice). `auto` misdetected short non-English clips (Romanian came out as
   Bulgarian on the phone); with `en`, non-English speech gets transcribed as (bad) English.
-- Utterances longer than VA's buffer (20 s) lose their start. Fix: live audio stream from VA (WebSocket).
+- Utterances longer than VA's buffer (20 s) lose their start. Fix: stream audio over the socket while a session is open.
 - Final passes on the phone take ~3 s after speech end (full 30 s window). Options: finals in fast mode with more
   headroom (~4× faster, check accuracy), ggml-base-q5_1 (57 MB). GPU (Vulkan / Metal) is off.
 - Live passes re-decode the whole utterance each time (cost grows with length); fine for normal sentences.

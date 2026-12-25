@@ -15,13 +15,18 @@ import io.ktor.server.routing.RoutingContext
 import io.ktor.server.routing.get
 import io.ktor.server.routing.post
 import io.ktor.server.routing.routing
+import io.ktor.server.websocket.WebSockets
+import io.ktor.server.websocket.pingPeriod
+import io.ktor.server.websocket.timeout
+import io.ktor.server.websocket.webSocket
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * HTTP API (see PROTOCOL.md):
  *
  *   GET  /health
  *   GET  /status
- *   POST /vpu/events                 – events from voice activation
+ *   WS   /va                – voice activation's socket (events, audio on request, session commands)
  *   GET  /transcripts?after=<id>     – transcripts newer than id, oldest first
  *   GET  /live                       – the utterance in progress (live words), 204 if none
  *   POST /transcribe[?fast=true]     – body: 16 kHz mono s16 WAV → Transcript (testing); fast → LiveTranscript
@@ -32,20 +37,12 @@ class VpuServer(private val vpu: VpuEngine) {
     fun start(host: String, port: Int) {
         server = embeddedServer(CIO, port = port, host = host) {
             install(ContentNegotiation) { json(VpuJson) }
+            install(WebSockets) { pingPeriod = 20.seconds; timeout = 70.seconds }
             routing {
                 get("/health") { call.respondText("ok") }
                 get("/status") { if (authorized()) call.respond(vpu.status()) }
-                post("/vpu/events") {
-                    if (!authorized()) return@post
-                    val e = try {
-                        VpuJson.decodeFromString(VaEvent.serializer(), call.receiveText())
-                    } catch (ex: Exception) {
-                        call.respondText("bad event: ${ex.message}", status = HttpStatusCode.BadRequest)
-                        return@post
-                    }
-                    vpu.onVaEvent(e)
-                    call.respond(HttpStatusCode.NoContent)
-                }
+                // Voice activation connects here and keeps the socket open (events in, audio on request, commands out).
+                webSocket("/va") { vpu.vaLink.serve(this) }
                 get("/transcripts") {
                     if (!authorized()) return@get
                     val after = call.request.queryParameters["after"]?.toLongOrNull() ?: 0L

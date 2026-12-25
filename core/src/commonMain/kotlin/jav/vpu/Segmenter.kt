@@ -6,7 +6,6 @@ data class SegmentJob(
     val from: Long,
     val to: Long,
     val trigger: String,
-    val controlUrl: String?,
     val keyword: String?,
     /** How much audio VA keeps (its `recentAudioMs`); older audio is gone. */
     val ringMs: Long,
@@ -21,7 +20,7 @@ data class SegmentJob(
  *  sleep          → if the user was still talking (session capped / ended), flush what's left
  */
 class Segmenter(private val preRollMs: () -> Long) {
-    private class Track(var cutAt: Long, var speaking: Boolean, var controlUrl: String?, val keyword: String?, var ringMs: Long)
+    private class Track(var cutAt: Long, var speaking: Boolean, val keyword: String?, var ringMs: Long)
 
     private var sessionId: String? = null
     private var track: Track? = null
@@ -42,7 +41,7 @@ class Segmenter(private val preRollMs: () -> Long) {
                     // A new session replaces whatever was open (VA has one session at a time).
                     val flushed = flush(track, e.timestamp, "wake")
                     sessionId = e.sessionId
-                    track = Track(e.timestamp - preRollMs(), true, e.controlUrl, e.keyword, e.recentAudioMs ?: DEFAULT_RING_MS)
+                    track = Track(e.timestamp - preRollMs(), true, e.keyword, e.recentAudioMs ?: DEFAULT_RING_MS)
                     flushed
                 }
             }
@@ -63,10 +62,7 @@ class Segmenter(private val preRollMs: () -> Long) {
                 if (t != null) { sessionId = null; track = null }
                 jobs
             }
-            else -> {   // extended, or something newer
-                t?.let { tr -> e.controlUrl?.let { tr.controlUrl = it } }
-                emptyList()
-            }
+            else -> emptyList()   // extended, or something newer
         }
     }
 
@@ -76,11 +72,11 @@ class Segmenter(private val preRollMs: () -> Long) {
     /** The VPU started (or restarted) in the middle of a session. */
     private fun adopt(e: VaEvent): Track {
         sessionId = e.sessionId
-        return Track(e.timestamp - ADOPT_MS, true, e.controlUrl, null, e.recentAudioMs ?: DEFAULT_RING_MS).also { track = it }
+        return Track(e.timestamp - ADOPT_MS, true, null, e.recentAudioMs ?: DEFAULT_RING_MS).also { track = it }
     }
 
     private fun job(t: Track, to: Long, trigger: String) =
-        SegmentJob(sessionId, t.cutAt, to, trigger, t.controlUrl, t.keyword, t.ringMs)
+        SegmentJob(sessionId, t.cutAt, to, trigger, t.keyword, t.ringMs)
 
     companion object {
         const val DEFAULT_RING_MS = 20_000L

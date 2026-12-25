@@ -27,7 +27,6 @@ Jav VPU (voice processing unit): Whisper transcription of everything said in a v
   --config <file>       JSON config (default: ./vpu-config.json if present)
   --models <dir>        model folder (default: ./models)
   --port <port>         override listenPort (7710)
-  --va-url <url>        override vaControlUrl
   --language <code>     override language (auto, en, ro, …)
   --transcribe <wav>    transcribe one 16 kHz WAV, print it, exit
   --bench <dir>         transcribe every WAV in dir (full + fast), JSON lines on stdout (model comparison)
@@ -45,7 +44,6 @@ fun main(args: Array<String>) {
     var config = if (configFile.isFile) VpuJson.decodeFromString(VpuConfig.serializer(), configFile.readText()) else VpuConfig()
     if (config.deviceId.isBlank()) config = config.copy(deviceId = runCatching { InetAddress.getLocalHost().hostName }.getOrDefault("desktop"))
     opts["port"]?.toIntOrNull()?.let { config = config.copy(listenPort = it) }
-    opts["va-url"]?.let { config = config.copy(vaControlUrl = it) }
     opts["language"]?.let { config = config.copy(language = it) }
     opts["model"]?.let { config = config.copy(model = it) }
     opts["prompt"]?.let { config = config.copy(prompt = it) }

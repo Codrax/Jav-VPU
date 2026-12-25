@@ -7,7 +7,7 @@ import kotlin.test.assertTrue
 class SegmenterTest {
     private fun ev(event: String, t: Long, session: String = "s1", rewake: Boolean? = null) =
         VaEvent(event = event, sessionId = session, timestamp = t, rewake = rewake, keyword = "jav",
-            controlUrl = "http://va", recentAudioMs = 20_000)
+            recentAudioMs = 20_000)
 
     private val seg = Segmenter { 8_000 }
 
@@ -18,7 +18,6 @@ class SegmenterTest {
         assertEquals(92_000, jobs[0].from)
         assertEquals(103_000, jobs[0].to)
         assertEquals("speech_end", jobs[0].trigger)
-        assertEquals("http://va", jobs[0].controlUrl)
     }
 
     @Test fun continuationStartsWhereLastEnded() {

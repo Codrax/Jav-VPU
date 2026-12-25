@@ -28,7 +28,6 @@ data class VaEvent(
     val continuationDeadline: Long? = null,
     val extendedUntil: Long? = null,
     val reason: String? = null,
-    val controlUrl: String? = null,
     val recentAudioMs: Long? = null,
 )
 

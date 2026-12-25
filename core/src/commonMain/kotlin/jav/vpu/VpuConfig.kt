@@ -10,10 +10,6 @@ data class VpuConfig(
     val listenPort: Int = 7710,
     /** If set, POST /vpu/events and the other routes need `Authorization: Bearer <token>` (VA's `vpuAuthToken`). */
     val authToken: String = "",
-    /** Voice activation's control API. Events carry their own `controlUrl`, which wins. */
-    val vaControlUrl: String = "http://127.0.0.1:7701",
-    /** VA's `controlToken`, if it has one. */
-    val vaControlToken: String = "",
     /** Whisper model file (relative to the model folder, or absolute). */
     /** base.en: English-only, best accuracy/speed on phones (see CLAUDE.md "Model choice"). */
     val model: String = "whisper/ggml-base.en.bin",
@@ -35,8 +31,9 @@ data class VpuConfig(
     val trimSilence: Boolean = true,
     /** Optional: POST every transcript (JSON) here, for other listeners. Empty = off. */
     val transcriptUrl: String = "",
-    /** The AI brain: session events, live text and transcripts are pushed to {brainUrl}/brain/events. Empty = off. */
-    val brainUrl: String = "http://127.0.0.1:7740",
+    /** The AI brain's WebSocket: the VPU connects and pushes session events, live text and transcripts; the brain
+     *  sends session commands (extend / end) back, which go on to voice activation. Empty = off. */
+    val brainUrl: String = "ws://127.0.0.1:7740/vpu",
     /** Transcripts kept in RAM for the debug UI and GET /transcripts. */
     val keepTranscripts: Int = 200,
 )

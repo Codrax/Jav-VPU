@@ -7,21 +7,22 @@ All JSON, UTF-8. Times are Unix epoch milliseconds. Base `http://{listenHost}:{l
 |---|---|---|
 | `GET /health` | liveness | `ok` |
 | `GET /status` | state | Status |
-| `POST /vpu/events` | events from voice activation (format: `Jav-VPU-VoiceActivation/PROTOCOL.md`) | 204 |
+| `WS /va` | voice activation's socket: events in, audio on request, session commands out (`Jav-VPU-VoiceActivation/PROTOCOL.md`) | – |
 | `GET /transcripts?after=<id>` | transcripts with id > `after`, oldest first (in RAM, last `keepTranscripts`) | `[Transcript]` |
 | `GET /live` | the utterance being spoken right now (live words), updated every `liveIntervalMs` | LiveTranscript, or 204 if nobody is talking |
 | `POST /transcribe[?fast=true]` | body: 16 kHz mono 16-bit WAV. Transcribes it now (testing). `fast=true`: one live-mode pass | Transcript (fast: LiveTranscript) |
 
 How events become utterances:
 - `wake` (not a rewake): an utterance starts `preRollMs` (8 s) before the event, so words said before the wake word count.
-- `speech_end`: the utterance ends here; it is fetched from VA (`GET /audio/recent`) right away and queued for Whisper.
+- `speech_end`: the utterance ends here; its audio is asked from VA over the socket right away and queued for Whisper.
   The next utterance starts here.
 - `speech_resume`: the user talks again.
 - `sleep` while the user was talking (no `speech_end` since): what's left is transcribed.
 
-To the brain (`brainUrl`, default `http://127.0.0.1:7740`, empty = off): every VA event, live text and
-transcript is POSTed to `{brainUrl}/brain/events` in order (format: `Jav-Brain/PROTOCOL.md`). If the brain
-isn't running, that's logged once and retried quietly.
+To the brain (`brainUrl`, default `ws://127.0.0.1:7740/vpu`, empty = off): the VPU keeps a WebSocket open and
+sends every VA event, live text and transcript in order (format: `Jav-Brain/PROTOCOL.md`); the brain sends
+`{"type":"extend","ms"}` / `{"type":"end"}` back, which the VPU passes on to voice activation. If the brain isn't
+running, that's logged once and retried quietly.
 
 Transcript (also POSTed to `transcriptUrl` if set):
 ```json

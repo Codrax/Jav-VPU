@@ -88,12 +88,14 @@ fun VpuDebugScreen(
     val live by engine.live.collectAsState()
     val log by engine.log.collectAsState()
     val config by engine.config.collectAsState()
+    val vaOn by engine.vaLink.connected.collectAsState()
+    val brainOn by engine.brain.connected.collectAsState()
 
     MaterialTheme(colorScheme = darkColorScheme()) {
         Surface(modifier.fillMaxSize()) {
             DebugTabs(
                 dashboard = {
-                    item { StatusCard(snap, engine.threads, config) }
+                    item { StatusCard(snap, engine.threads, config, vaOn, brainOn) }
                     item {
                         Controls(
                             onRecent = { engine.transcribeRecent(it) },
@@ -123,7 +125,7 @@ fun VpuDebugScreen(
 }
 
 @Composable
-private fun StatusCard(s: VpuSnapshot, threads: Int, cfg: VpuConfig) {
+private fun StatusCard(s: VpuSnapshot, threads: Int, cfg: VpuConfig, vaOn: String?, brainOn: Boolean) {
     val color = stateColor(s.state)
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp)) {
@@ -152,7 +154,8 @@ private fun StatusCard(s: VpuSnapshot, threads: Int, cfg: VpuConfig) {
                 "decode" to "$threads threads · lang ${cfg.language}${if (cfg.translate) " → en" else ""}" +
                     (rtf?.let { " · avg ×${it.fmt(2)} realtime" } ?: ""),
                 "session" to (s.sessionId ?: "–"),
-                "from VA" to "${s.eventsReceived} events" + (s.lastEvent?.let { " · last: $it" } ?: "") + " · ${cfg.vaControlUrl}",
+                "from VA" to (vaOn?.let { "connected ($it)" } ?: "not connected") + " · ${s.eventsReceived} events" + (s.lastEvent?.let { " · last: $it" } ?: ""),
+                "to brain" to (if (brainOn) "connected" else "not connected") + " · ${cfg.brainUrl.ifBlank { "off" }}",
                 "done" to "${s.transcribed} transcripts · ${s.failed} failed" +
                     (s.lastDecodeMs?.let { " · last ${((s.lastAudioMs ?: 0) / 1000.0).fmt(1)} s in $it ms" } ?: ""),
                 "live" to (if (cfg.liveIntervalMs > 0) "every ${cfg.liveIntervalMs} ms · ${s.livePasses} passes" +
@@ -253,7 +256,6 @@ private fun ConfigCard(config: VpuConfig, onApply: (VpuConfig) -> Unit) {
     var preRoll by remember(config) { mutableStateOf((config.preRollMs / 1000.0).toString()) }
     var noSpeech by remember(config) { mutableStateOf(config.noSpeechThreshold.toString()) }
     var liveMs by remember(config) { mutableStateOf(config.liveIntervalMs.toString()) }
-    var va by remember(config) { mutableStateOf(config.vaControlUrl) }
     var forward by remember(config) { mutableStateOf(config.transcriptUrl) }
     var brainUrl by remember(config) { mutableStateOf(config.brainUrl) }
     var prompt by remember(config) { mutableStateOf(config.prompt) }
@@ -272,7 +274,6 @@ private fun ConfigCard(config: VpuConfig, onApply: (VpuConfig) -> Unit) {
             }
             OutlinedTextField(liveMs, { liveMs = it }, Modifier.fillMaxWidth(), label = { Text("live update every ms (0 = off)") }, singleLine = true)
             OutlinedTextField(prompt, { prompt = it }, Modifier.fillMaxWidth(), label = { Text("prompt (spelling hints, e.g. names)") }, singleLine = true)
-            OutlinedTextField(va, { va = it }, Modifier.fillMaxWidth(), label = { Text("voice activation URL (fallback)") }, singleLine = true)
             OutlinedTextField(brainUrl, { brainUrl = it }, Modifier.fillMaxWidth(), label = { Text("AI brain URL (empty = off)") }, singleLine = true)
             OutlinedTextField(forward, { forward = it }, Modifier.fillMaxWidth(), label = { Text("also forward transcripts to (empty = off)") }, singleLine = true)
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -287,7 +288,6 @@ private fun ConfigCard(config: VpuConfig, onApply: (VpuConfig) -> Unit) {
                         threads = threads.toIntOrNull()?.coerceIn(0, 64) ?: config.threads,
                         preRollMs = preRoll.toDoubleOrNull()?.let { (it * 1000).toLong().coerceIn(0, 20_000) } ?: config.preRollMs,
                         noSpeechThreshold = noSpeech.toFloatOrNull()?.coerceIn(0f, 1f) ?: config.noSpeechThreshold,
-                        vaControlUrl = va.trim(),
                         transcriptUrl = forward.trim(),
                         brainUrl = brainUrl.trim(),
                         prompt = prompt.trim(),

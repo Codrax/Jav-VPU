@@ -122,3 +122,8 @@ Owner asked for better letters/numbers ("S2" came out as "AS TO"). Test set: 108
 - Whisper hallucinates on noise sometimes; `noSpeechThreshold` + silence trimming help, a VAD gate would help more.
 - Speaker ID and addressee detection: not started.
 - iOS: not targeted yet.
+
+- Whisper's full decode sometimes drops the wake phrase that the live decode kept ("Yo Javy, what…" →
+  ", what…"), more with the `prompt` "Jav, Javy, Jarvis." (synthetic clips: name kept 15/20; other prompt
+  wordings 16/20; no prompt 4/20 but never dropped, only misspelled). `WakePhrase.restore` puts the missing
+  leading words back from the last live text of the same utterance when the final looks clipped.

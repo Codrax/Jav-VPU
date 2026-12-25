@@ -89,6 +89,8 @@ class VpuEngine(
     private val sttLock = Mutex()
     private var nextId = 1L
     private var liveRevision = 0L
+    /** Last live text per utterance start, to repair finals that dropped the wake phrase (WakePhrase). */
+    private val lastLive = LinkedHashMap<Long, String>()
 
     private class DecodeItem(
         val pcm: FloatArray, val audioStart: Long, val job: SegmentJob,
@@ -214,7 +216,9 @@ class VpuEngine(
             val decodeMs = clock() - t0
             if (r.error != null) { fail("Whisper: ${r.error}"); return }
             val kept = r.segments.filter { it.noSpeech <= cfg.noSpeechThreshold && it.text.isNotBlank() }
-            val text = kept.joinToString(" ") { it.text.trim() }.trim()
+            val decoded = kept.joinToString(" ") { it.text.trim() }.trim()
+            val text = WakePhrase.restore(synchronized(lastLive) { lastLive[job.from] }, decoded)
+            if (text != decoded) log(LogLevel.DEBUG, "Restored the start from the live text: \"$decoded\" → \"$text\"")
             val audioMs = item.pcm.size * 1000L / SAMPLE_RATE
             val decodedMs = pcm.size * 1000L / SAMPLE_RATE
             val t = Transcript(
@@ -294,6 +298,7 @@ class VpuEngine(
         if (still == null || still.from != job.from) return
         val text = collapseRepeats(r.segments.filter { it.noSpeech <= cfg.noSpeechThreshold }.joinToString(" ") { it.text.trim() }.trim())
         val l = LiveTranscript(job.sessionId, text, job.from, job.to, ms, ++liveRevision)
+        if (text.isNotBlank()) synchronized(lastLive) { lastLive[job.from] = text; while (lastLive.size > 8) lastLive.remove(lastLive.keys.first()) }
         _live.value = l
         if (text.isNotBlank()) brain.live(l, cfg.deviceId, clock())
     }

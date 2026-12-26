@@ -20,9 +20,15 @@ fun Number.fmt(decimals: Int = 2): String {
  * times ("Open music. Open music. Open music…", owner's bug: the live mode does it on short, padded audio).
  * Tokens that are only punctuation ("-", "…") don't break a repeat, and are dropped.
  */
+private val GLUED = Regex("""(?<=\p{Ll}\p{Ll})([.!?])(?=\p{Lu})""")
+private val WS = Regex("""\s+""")
+
 fun collapseRepeats(text: String): String {
     fun norm(s: String) = s.lowercase().filter { it.isLetterOrDigit() || it == '\'' }
-    val w = text.split(' ').filter { it.isNotEmpty() && norm(it).isNotEmpty() }.toMutableList()
+    // Whisper glues sentences now and then ("script.Run this"): split there too, or the repeat isn't seen (owner: the
+    // live text showed "Run this script." seven times).
+    val spaced = text.replace(GLUED, "$1 ")
+    val w = spaced.split(WS).filter { it.isNotEmpty() && norm(it).isNotEmpty() }.toMutableList()
     var n = 1
     while (n <= 8) {
         val minReps = if (n == 1) 3 else 2

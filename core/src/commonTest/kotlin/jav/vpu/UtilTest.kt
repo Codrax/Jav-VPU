@@ -13,5 +13,9 @@ class UtilTest {
         assertEquals("Open music.", collapseRepeats("Open music. - Open music! - Open music, Open music Open music."))
         assertEquals("Jav, open music, please", collapseRepeats("Jav, open music, open music, please"))
         assertEquals("bye bye", collapseRepeats("bye bye"))
+        assertEquals("Run this script.", collapseRepeats(List(7) { "Run this script." }.joinToString(" ")))
+        assertEquals("Run this script.", collapseRepeats("Run this script.Run this script.Run this script.\nRun this script."))
+        assertEquals("Jav, run this script.", collapseRepeats("Jav, run this script. Run this script!  run this script, Run this script."))
+        assertEquals("e.g. 3.5 kg, U.S.A. too", collapseRepeats("e.g. 3.5 kg, U.S.A. too"))
     }
 }

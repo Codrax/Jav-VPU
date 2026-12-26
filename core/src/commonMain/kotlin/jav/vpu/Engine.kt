@@ -131,6 +131,7 @@ class VpuEngine(
     }
 
     /** Transcribe uploaded audio (POST /transcribe) and wait for the result. */
+    /** Transcribes uploaded / file audio (testing): shown and returned, never sent to the brain. */
     suspend fun transcribeNow(pcm: FloatArray, trigger: String = "upload"): Transcript? {
         val now = clock()
         val done = CompletableDeferred<Transcript?>()
@@ -240,7 +241,9 @@ class VpuEngine(
             }
             val rtf = if (decodedMs > 0) decodeMs.toDouble() / decodedMs else 0.0
             log(LogLevel.INFO, "#${t.id} [${t.language}] \"${t.text.ifEmpty { "(nothing)" }}\" · ${(decodedMs / 1000.0).fmt(1)} s in $decodeMs ms (×${rtf.fmt(2)})")
-            if (t.text.isNotBlank()) brain.transcript(t, clock())
+            // Test audio (POST /transcribe, --transcribe) never reaches the brain: a speed test on the phone said "Call me
+            // on my S23…" and the brain called the owner's brother twice.
+            if (t.text.isNotBlank() && job.trigger !in TEST_TRIGGERS) brain.transcript(t, clock())
             if (cfg.transcriptUrl.isNotBlank()) scope.launch {
                 try { forward.post(cfg.transcriptUrl, t) }
                 catch (e: Exception) { log(LogLevel.WARN, "Forwarding transcript failed: ${e.message}") }
@@ -337,3 +340,6 @@ class VpuEngine(
         const val MIN_SAMPLES = SAMPLE_RATE * 11 / 10
     }
 }
+
+/** Triggers of test audio: transcribed, but not passed on to the brain. */
+internal val TEST_TRIGGERS = setOf("upload", "file")

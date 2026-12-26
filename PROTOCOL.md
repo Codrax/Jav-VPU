@@ -10,7 +10,7 @@ All JSON, UTF-8. Times are Unix epoch milliseconds. Base `http://{listenHost}:{l
 | `WS /va` | voice activation's socket: events in, audio on request, session commands out (`Jav-VPU-VoiceActivation/PROTOCOL.md`) | – |
 | `GET /transcripts?after=<id>` | transcripts with id > `after`, oldest first (in RAM, last `keepTranscripts`) | `[Transcript]` |
 | `GET /live` | the utterance being spoken right now (live words), updated every `liveIntervalMs` | LiveTranscript, or 204 if nobody is talking |
-| `POST /transcribe[?fast=true]` | body: 16 kHz mono 16-bit WAV. Transcribes it now (testing). `fast=true`: one live-mode pass | Transcript (fast: LiveTranscript) |
+| `POST /transcribe[?fast=true]` | body: 16 kHz mono 16-bit WAV. Transcribes it now (testing; never sent to the brain). `fast=true`: one live-mode pass | Transcript (fast: LiveTranscript) |
 
 How events become utterances:
 - `wake` (not a rewake): an utterance starts `preRollMs` (8 s) before the event, so words said before the wake word count.

@@ -6,6 +6,7 @@ import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import jav.vpu.LogLevel
 import jav.vpu.VpuConfig
+import jav.vpu.modelFile
 import jav.vpu.VpuEngine
 import jav.vpu.upgraded
 import jav.vpu.VpuJson
@@ -50,7 +51,7 @@ fun main(args: Array<String>) {
     opts["prompt"]?.let { config = config.copy(prompt = it) }
 
     val modelDir = File(opts["models"] ?: "models")
-    var modelFile = File(config.model).let { if (it.isAbsolute) it else File(modelDir, config.model) }
+    var modelFile = File(config.modelFile).let { if (it.isAbsolute) it else File(modelDir, config.modelFile) }
     val startup = mutableListOf<String>()
     // The q8_0 default not fetched yet: the 16-bit one it replaced.
     if (!modelFile.isFile && config.model == jav.vpu.DEFAULT_MODEL) File(modelDir, jav.vpu.OLD_DEFAULT_MODEL).takeIf { it.isFile }?.let { modelFile = it }

@@ -1,6 +1,7 @@
 package jav.vpu.android
 
 import android.content.Context
+import jav.vpu.modelFile
 import android.os.Build
 import android.util.Log
 import jav.vpu.LogLevel
@@ -45,7 +46,7 @@ object EngineHolder {
             val config = loadConfig(app)
             val startup = mutableListOf<String>()
             val stt = try {
-                val model = modelFile(app, config.model)
+                val model = modelFile(app, config.modelFile)
                 val npu = config.processor != "cpu" && File(app.applicationInfo.nativeLibraryDir, "libggml-htp-v73.so").isFile
                 if (npu) {
                     // The NPU loader finds the DSP half (libggml-htp-v73.so) through ADSP_LIBRARY_PATH: the app's extracted

@@ -151,3 +151,8 @@ Owner asked for better letters/numbers ("S2" came out as "AS TO"). Test set: 108
   extracts native libs (useLegacyPackaging), ADSP_LIBRARY_PATH is set in EngineHolder. `VpuConfig.processor`:
   auto | npu | cpu (chips in the debug Settings tab, a dropdown in Javy's Speech recognition section); changing it
   reloads Whisper (`EngineHolder.restart`). Separate from the brain's processor (owner).
+
+- **Spoken languages** (owner: "set it to ro, it still only understands English"): base.en can't hear anything else.
+  `VpuConfig.language` is a list ("en,ro"; "auto" = any); `modelFile` loads ggml-base-q8_0.bin (multilingual, both in the
+  APK) unless English alone is picked. Several languages: the JNI detects (whisper_lang_auto_detect) and takes the likeliest
+  of those (+~0.2 s on the PC per final); live partials reuse the last final's language. Javy: Settings → Spoken languages.

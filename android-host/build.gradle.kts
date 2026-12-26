@@ -53,10 +53,10 @@ dependencies {
     implementation(libs.coroutines.android)
 }
 
-/** Must match VpuConfig.model. */
-val bundledModel = "whisper/ggml-base.en-q8_0.bin"
+/** Must match DEFAULT_MODEL (English alone) and MULTILINGUAL_MODEL (any other spoken language) in VpuConfig.kt. */
+val bundledModels = listOf("whisper/ggml-base.en-q8_0.bin", "whisper/ggml-base-q8_0.bin")
 val stageModel by tasks.registering(Copy::class) {
-    from(rootProject.file("models/$bundledModel"))
+    from(bundledModels.map { rootProject.file("models/$it") })
     into(layout.buildDirectory.dir("modelAssets/whisper"))
 }
 tasks.named("preBuild") { dependsOn(stageModel) }

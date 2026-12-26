@@ -16,7 +16,8 @@ data class VpuConfig(
     val model: String = DEFAULT_MODEL,
     /** Where Whisper runs: "auto" (the phone's NPU when there is one, else CPU), "npu", "cpu". */
     val processor: String = "auto",
-    /** "auto" or an ISO-639-1 code ("en", "ro", …). */
+    /** Spoken languages: "auto" (any), an ISO-639-1 code ("en", "ro", …) or several ("en,ro": detected, the likeliest
+     *  of those is used). Anything but English alone needs the multilingual model ([modelFile]). */
     val language: String = "en",
     /** Translate to English instead of transcribing. */
     val translate: Boolean = false,
@@ -47,6 +48,17 @@ data class VpuConfig(
 )
 
 const val DEFAULT_MODEL = "whisper/ggml-base.en-q8_0.bin"
+/** The multilingual base, 8-bit: used instead of [DEFAULT_MODEL] when other languages than English are spoken. */
+const val MULTILINGUAL_MODEL = "whisper/ggml-base-q8_0.bin"
+
+/** The spoken languages as a list ("auto" = empty: any). */
+val VpuConfig.languages: List<String>
+    get() = language.split(',', ' ').map { it.trim().lowercase() }.filter { it.isNotEmpty() && it != "auto" }.distinct()
+
+/** The model file to load: the English-only default can't hear other languages (owner: "set it to ro, it still only
+ *  understands English"), so any other choice than English alone uses [MULTILINGUAL_MODEL]. */
+val VpuConfig.modelFile: String
+    get() = if (model == DEFAULT_MODEL && languages != listOf("en")) MULTILINGUAL_MODEL else model
 /** The 16-bit base.en, the default before q8_0: saved configs that name it move to [DEFAULT_MODEL]. */
 const val OLD_DEFAULT_MODEL = "whisper/ggml-base.en.bin"
 

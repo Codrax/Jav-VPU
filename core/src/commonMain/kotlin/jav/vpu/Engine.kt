@@ -147,15 +147,23 @@ class VpuEngine(
         val now = clock()
         val input = if (pcm.size < MIN_SAMPLES) pcm.copyOf(MIN_SAMPLES) else pcm
         val t0 = clock()
-        val r = sttLock.withLock { stt.transcribe(input, cfg.language, cfg.translate, threads, cfg.prompt, fast = true) }
+        val r = sttLock.withLock { stt.transcribe(input, liveLanguage(cfg), cfg.translate, threads, cfg.prompt, fast = true) }
         val text = collapseRepeats(r.segments.joinToString(" ") { it.text.trim() }.trim())
         return LiveTranscript(null, r.error ?: text, now - pcm.size * 1000L / SAMPLE_RATE, now, clock() - t0, 0)
+    }
+
+    /** The language the last final was in: live partials use it instead of detecting every half second. */
+    @Volatile private var lastLanguage = ""
+
+    private fun liveLanguage(cfg: VpuConfig): String {
+        val ls = cfg.languages
+        return if (ls.size > 1) lastLanguage.takeIf { it in ls } ?: ls.first() else cfg.language
     }
 
     fun updateConfig(c: VpuConfig) {
         val old = _config.value
         _config.value = c
-        if (c.model != old.model) log(LogLevel.WARN, "Model change takes effect after a restart")
+        if (c.modelFile != old.modelFile) log(LogLevel.WARN, "Model change takes effect after a restart")
         log(LogLevel.INFO, "Config updated")
     }
 
@@ -217,6 +225,7 @@ class VpuEngine(
             setState(VpuState.TRANSCRIBING)
             val t0 = clock()
             val r = sttLock.withLock { stt.transcribe(pcm, cfg.language, cfg.translate, threads, cfg.prompt, fast = cfg.fastFinals) }
+            if (r.language.isNotEmpty()) lastLanguage = r.language
             val decodeMs = clock() - t0
             if (r.error != null) { fail("Whisper: ${r.error}"); return }
             val kept = r.segments.filter { it.noSpeech <= cfg.noSpeechThreshold && it.text.isNotBlank() }
@@ -295,7 +304,7 @@ class VpuEngine(
         }
         if (pcm.size < MIN_SAMPLES) pcm = pcm.copyOf(MIN_SAMPLES)
         val t0 = clock()
-        val r = sttLock.withLock { stt.transcribe(pcm, cfg.language, cfg.translate, threads, cfg.prompt, fast = true) }
+        val r = sttLock.withLock { stt.transcribe(pcm, liveLanguage(cfg), cfg.translate, threads, cfg.prompt, fast = true) }
         val ms = clock() - t0
         _snapshot.update { it.copy(livePasses = it.livePasses + 1, lastLiveMs = ms) }
         if (r.error != null) return

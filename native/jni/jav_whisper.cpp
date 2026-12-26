@@ -1,3 +1,4 @@
+#include <vector>
 // JNI bridge for jav.vpu.WhisperNative (same class on desktop JVM and Android).
 #include <jni.h>
 #include <string>
@@ -83,8 +84,27 @@ JNIEXPORT jstring JNICALL Java_jav_vpu_WhisperNative_transcribe(
 
     std::string lang = jstr(env, language);
     std::string initial = jstr(env, prompt);
+    jsize n = env->GetArrayLength(pcm);
+    jfloat * data = env->GetFloatArrayElements(pcm, nullptr);
+    int nt = threads > 0 ? threads : 4;
+    // Several spoken languages ("en,ro"): detect, but only pick among those (owner: Spoken languages). An English-only
+    // model can't detect: it gets the first one.
+    if (lang.find(',') != std::string::npos) {
+        std::vector<std::string> allowed;
+        size_t s0 = 0;
+        while (s0 <= lang.size()) { size_t e = lang.find(',', s0); if (e == std::string::npos) e = lang.size(); if (e > s0) allowed.push_back(lang.substr(s0, e - s0)); s0 = e + 1; }
+        std::string best = allowed.empty() ? "en" : allowed[0];
+        if (whisper_is_multilingual(ctx) && allowed.size() > 1 && whisper_pcm_to_mel(ctx, data, n, nt) == 0) {
+            std::vector<float> probs(whisper_lang_max_id() + 1, 0.0f);
+            if (whisper_lang_auto_detect(ctx, 0, nt, probs.data()) >= 0) {
+                float top = -1.0f;
+                for (auto & l : allowed) { int id = whisper_lang_id(l.c_str()); if (id >= 0 && probs[id] > top) { top = probs[id]; best = l; } }
+            }
+        }
+        lang = best;
+    }
     whisper_full_params p = whisper_full_default_params(WHISPER_SAMPLING_GREEDY);
-    p.n_threads = threads > 0 ? threads : 4;
+    p.n_threads = nt;
     p.language = lang.empty() ? "auto" : lang.c_str();
     p.detect_language = false;   // true = only detect, no transcript
     p.translate = translate;
@@ -108,8 +128,6 @@ JNIEXPORT jstring JNICALL Java_jav_vpu_WhisperNative_transcribe(
         p.max_tokens = 16 + (int) (6LL * env->GetArrayLength(pcm) / 16000);
     }
 
-    jsize n = env->GetArrayLength(pcm);
-    jfloat * data = env->GetFloatArrayElements(pcm, nullptr);
     int rc = whisper_full(ctx, p, data, n);
     env->ReleaseFloatArrayElements(pcm, data, JNI_ABORT);
     if (rc != 0) {

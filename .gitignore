@@ -11,3 +11,17 @@ captures/
 models/**/*.bin
 # Local runtime config
 vpu-config.json
+
+# Logs and temp data (never committed)
+*.log
+hs_err_pid*.log
+replay_pid*.log
+*.part
+*.tmp
+*.temp
+*.swp
+*~
+tmp/
+temp/
+.cache/
+cache/

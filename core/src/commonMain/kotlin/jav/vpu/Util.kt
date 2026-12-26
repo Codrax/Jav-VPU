@@ -16,7 +16,7 @@ fun Number.fmt(decimals: Int = 2): String {
 }
 
 /**
- * Collapses Whisper's loops to one copy: a word repeated 3+ times in a row, or a phrase of 2–8 words repeated 2+
+ * Collapses Whisper's loops to one copy: a word repeated 3+ times in a row, or a phrase of 2–24 words repeated 2+
  * times ("Open music. Open music. Open music…", owner's bug: the live mode does it on short, padded audio).
  * Tokens that are only punctuation ("-", "…") don't break a repeat, and are dropped.
  */
@@ -30,7 +30,8 @@ fun collapseRepeats(text: String): String {
     val spaced = text.replace(GLUED, "$1 ")
     val w = spaced.split(WS).filter { it.isNotEmpty() && norm(it).isNotEmpty() }.toMutableList()
     var n = 1
-    while (n <= 8) {
+    // Up to 24 words (owner: "Yo, what is in my task list on my phone?", 9 words, looped seven times in the live text).
+    while (n <= 24) {
         val minReps = if (n == 1) 3 else 2
         var i = 0
         var changed = false

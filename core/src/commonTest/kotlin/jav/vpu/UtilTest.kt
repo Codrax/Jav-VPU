@@ -17,5 +17,7 @@ class UtilTest {
         assertEquals("Run this script.", collapseRepeats("Run this script.Run this script.Run this script.\nRun this script."))
         assertEquals("Jav, run this script.", collapseRepeats("Jav, run this script. Run this script!  run this script, Run this script."))
         assertEquals("e.g. 3.5 kg, U.S.A. too", collapseRepeats("e.g. 3.5 kg, U.S.A. too"))
+        // Owner's screenshot: a 9-word question looped in the live text.
+        assertEquals("Yo, what is in my task list on my phone?", collapseRepeats(List(7) { "Yo, what is in my task list on my phone?" }.joinToString(" ")))
     }
 }

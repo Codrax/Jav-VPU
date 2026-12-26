@@ -17,6 +17,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -36,7 +37,12 @@ class DebugActivity : ComponentActivity() {
                 VpuDebugScreen(
                     e,
                     modifier = Modifier.safeDrawingPadding(),
-                    onConfigChange = { EngineHolder.saveConfig(this, it) },
+                    onConfigChange = { c ->
+                        val reload = c.processor != EngineHolder.loadConfig(this).processor
+                        EngineHolder.saveConfig(this, c)
+                        if (reload) Thread { EngineHolder.restart(this) }.start()
+                    },
+                    processors = remember { EngineHolder.processors(this) },
                     hostActions = { OutlinedButton(onClick = { VpuService.stop(this) }) { Text("Stop service") } },
                 )
             } else {

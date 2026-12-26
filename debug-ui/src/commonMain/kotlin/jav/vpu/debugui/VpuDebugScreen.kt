@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
@@ -82,6 +83,8 @@ fun VpuDebugScreen(
     modifier: Modifier = Modifier,
     onConfigChange: (VpuConfig) -> Unit = {},
     hostActions: @Composable () -> Unit = {},
+    /** Where Whisper may run on this host ("auto", "npu", "cpu"); empty = no choice (the PC). */
+    processors: List<String> = emptyList(),
 ) {
     val snap by engine.snapshot.collectAsState()
     val transcripts by engine.transcripts.collectAsState()
@@ -112,7 +115,7 @@ fun VpuDebugScreen(
                 },
                 settings = {
                     item {
-                        ConfigCard(config) {
+                        ConfigCard(config, processors) {
                             engine.updateConfig(it)
                             onConfigChange(it)
                         }
@@ -250,7 +253,7 @@ private fun TranscriptCard(t: Transcript) {
 }
 
 @Composable
-private fun ConfigCard(config: VpuConfig, onApply: (VpuConfig) -> Unit) {
+private fun ConfigCard(config: VpuConfig, processors: List<String>, onApply: (VpuConfig) -> Unit) {
     var lang by remember(config) { mutableStateOf(config.language) }
     var threads by remember(config) { mutableStateOf(config.threads.toString()) }
     var preRoll by remember(config) { mutableStateOf((config.preRollMs / 1000.0).toString()) }
@@ -262,6 +265,7 @@ private fun ConfigCard(config: VpuConfig, onApply: (VpuConfig) -> Unit) {
     var translate by remember(config) { mutableStateOf(config.translate) }
     var trim by remember(config) { mutableStateOf(config.trimSilence) }
     var fastFinals by remember(config) { mutableStateOf(config.fastFinals) }
+    var processor by remember(config) { mutableStateOf(config.processor) }
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Config", style = MaterialTheme.typography.titleSmall)
@@ -286,6 +290,10 @@ private fun ConfigCard(config: VpuConfig, onApply: (VpuConfig) -> Unit) {
                 Switch(fastFinals, { fastFinals = it }); Spacer(Modifier.width(8.dp))
                 Text("faster finals (live mode: ~4× quicker, a bit worse on letters/numbers)", fontSize = 13.sp)
             }
+            if (processors.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("processor (reloads the model)", fontSize = 13.sp, modifier = Modifier.weight(1f))
+                processors.forEach { p -> FilterChip(processor == p, { processor = p }, label = { Text(p) }) }
+            }
             Button(onClick = {
                 onApply(
                     config.copy(
@@ -300,6 +308,7 @@ private fun ConfigCard(config: VpuConfig, onApply: (VpuConfig) -> Unit) {
                         translate = translate,
                         trimSilence = trim,
                         fastFinals = fastFinals,
+                        processor = processor,
                     )
                 )
             }) { Text("Apply") }

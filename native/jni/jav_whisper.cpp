@@ -47,10 +47,11 @@ std::string jstr(JNIEnv * env, jstring s) {
 
 extern "C" {
 
-JNIEXPORT jlong JNICALL Java_jav_vpu_WhisperNative_init(JNIEnv * env, jobject, jstring model_path) {
+/** use_gpu: the first GPU-type ggml device (the phone's NPU registers as one), else the CPU. */
+JNIEXPORT jlong JNICALL Java_jav_vpu_WhisperNative_init(JNIEnv * env, jobject, jstring model_path, jboolean use_gpu) {
     whisper_log_set(log_cb, nullptr);
     whisper_context_params cp = whisper_context_default_params();
-    cp.use_gpu = false;
+    cp.use_gpu = use_gpu == JNI_TRUE;
     std::string path = jstr(env, model_path);
     whisper_context * ctx = whisper_init_from_file_with_params(path.c_str(), cp);
     return (jlong) ctx;

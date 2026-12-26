@@ -7,6 +7,7 @@ import androidx.compose.ui.window.rememberWindowState
 import jav.vpu.LogLevel
 import jav.vpu.VpuConfig
 import jav.vpu.VpuEngine
+import jav.vpu.upgraded
 import jav.vpu.VpuJson
 import jav.vpu.VpuServer
 import jav.vpu.Wav
@@ -41,7 +42,7 @@ fun main(args: Array<String>) {
     if ("help" in opts) { println(USAGE.trimIndent()); return }
 
     val configFile = File(opts["config"] ?: "vpu-config.json")
-    var config = if (configFile.isFile) VpuJson.decodeFromString(VpuConfig.serializer(), configFile.readText()) else VpuConfig()
+    var config = if (configFile.isFile) VpuJson.decodeFromString(VpuConfig.serializer(), configFile.readText()).upgraded() else VpuConfig()
     if (config.deviceId.isBlank()) config = config.copy(deviceId = runCatching { InetAddress.getLocalHost().hostName }.getOrDefault("desktop"))
     opts["port"]?.toIntOrNull()?.let { config = config.copy(listenPort = it) }
     opts["language"]?.let { config = config.copy(language = it) }
@@ -49,8 +50,10 @@ fun main(args: Array<String>) {
     opts["prompt"]?.let { config = config.copy(prompt = it) }
 
     val modelDir = File(opts["models"] ?: "models")
-    val modelFile = File(config.model).let { if (it.isAbsolute) it else File(modelDir, config.model) }
+    var modelFile = File(config.model).let { if (it.isAbsolute) it else File(modelDir, config.model) }
     val startup = mutableListOf<String>()
+    // The q8_0 default not fetched yet: the 16-bit one it replaced.
+    if (!modelFile.isFile && config.model == jav.vpu.DEFAULT_MODEL) File(modelDir, jav.vpu.OLD_DEFAULT_MODEL).takeIf { it.isFile }?.let { modelFile = it }
     val stt = if (modelFile.isFile) WhisperSpeechToText.open(modelFile.absolutePath) { startup += it }
               else jav.vpu.MissingSpeechToText("model not found: ${modelFile.absolutePath} (run scripts/fetch-models.sh)")
     val threads = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(1, 8)

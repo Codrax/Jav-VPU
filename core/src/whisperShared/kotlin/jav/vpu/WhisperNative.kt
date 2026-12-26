@@ -18,7 +18,7 @@ object WhisperNative {
         loaded = true
     }
 
-    external fun init(modelPath: String): Long
+    external fun init(modelPath: String, useGpu: Boolean): Long
     external fun free(ctx: Long)
     external fun systemInfo(): String
     external fun isMultilingual(ctx: Long): Boolean
@@ -55,13 +55,14 @@ class WhisperSpeechToText private constructor(private var ctx: Long, modelName: 
         var FAST_CTX_HEADROOM = 64
 
         /** Loads the library and the model; on failure returns a [MissingSpeechToText] saying why. */
-        fun open(modelPath: String, log: (String) -> Unit = {}): SpeechToText {
+        /** [accelerator]: run on the NPU / GPU the native library was built with (falls back to the CPU without one). */
+        fun open(modelPath: String, accelerator: Boolean = false, log: (String) -> Unit = {}): SpeechToText {
             try {
                 WhisperNative.load()
             } catch (e: Throwable) {
                 return MissingSpeechToText("libjavwhisper not loaded: ${e.message}")
             }
-            val ctx = WhisperNative.init(modelPath)
+            val ctx = WhisperNative.init(modelPath, accelerator)
             if (ctx == 0L) return MissingSpeechToText("could not load model $modelPath")
             val info = WhisperNative.systemInfo()
             log("whisper.cpp: $info")

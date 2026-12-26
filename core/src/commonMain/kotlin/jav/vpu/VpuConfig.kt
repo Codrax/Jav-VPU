@@ -11,8 +11,11 @@ data class VpuConfig(
     /** If set, POST /vpu/events and the other routes need `Authorization: Bearer <token>` (VA's `vpuAuthToken`). */
     val authToken: String = "",
     /** Whisper model file (relative to the model folder, or absolute). */
-    /** base.en: English-only, best accuracy/speed on phones (see CLAUDE.md "Model choice"). */
-    val model: String = "whisper/ggml-base.en.bin",
+    /** base.en, 8-bit (q8_0): English-only, best accuracy/speed on phones; same text as the 16-bit file on the test
+     *  sentences, ~2× faster on the phone's CPU, and the only kind the NPU speeds up (see CLAUDE.md "Model choice"). */
+    val model: String = DEFAULT_MODEL,
+    /** Where Whisper runs: "auto" (the phone's NPU when there is one, else CPU), "npu", "cpu". */
+    val processor: String = "auto",
     /** "auto" or an ISO-639-1 code ("en", "ro", …). */
     val language: String = "en",
     /** Translate to English instead of transcribing. */
@@ -40,3 +43,10 @@ data class VpuConfig(
     /** Transcripts kept in RAM for the debug UI and GET /transcripts. */
     val keepTranscripts: Int = 200,
 )
+
+const val DEFAULT_MODEL = "whisper/ggml-base.en-q8_0.bin"
+/** The 16-bit base.en, the default before q8_0: saved configs that name it move to [DEFAULT_MODEL]. */
+const val OLD_DEFAULT_MODEL = "whisper/ggml-base.en.bin"
+
+/** Saved configs from older versions, brought up to date. */
+fun VpuConfig.upgraded(): VpuConfig = if (model == OLD_DEFAULT_MODEL) copy(model = DEFAULT_MODEL) else this

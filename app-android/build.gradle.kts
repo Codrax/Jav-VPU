@@ -43,6 +43,8 @@ android {
 
     packaging {
         resources.excludes += listOf("META-INF/INDEX.LIST", "META-INF/io.netty.versions.properties", "META-INF/*.kotlin_module")
+        // Extract native libraries: the NPU's FastRPC loader opens libggml-htp-v73.so by path.
+        jniLibs.useLegacyPackaging = true
     }
 }
 

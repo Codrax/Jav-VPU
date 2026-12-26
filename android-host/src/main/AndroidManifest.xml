@@ -4,5 +4,7 @@
     <uses-permission android:name="android.permission.INTERNET" />
 
     <application>
+        <!-- The Snapdragon NPU's driver (a public vendor library on Qualcomm phones). Optional: CPU without it. -->
+        <uses-native-library android:name="libcdsprpc.so" android:required="false" />
     </application>
 </manifest>

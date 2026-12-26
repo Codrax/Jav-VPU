@@ -136,3 +136,18 @@ Owner asked for better letters/numbers ("S2" came out as "AS TO"). Test set: 108
 - `collapseRepeats` runs on finals too (it only ran on live text): fast-mode decodes of short, silence-padded audio
   repeat the phrase ("Open music. Open music. …", owner's bug). A phrase of 2+ words repeated twice is collapsed;
   punctuation-only tokens don't break a repeat.
+
+## Quantized model + phone NPU (2026-12-26)
+- Default model is now **ggml-base.en-q8_0.bin** (82 MB; `VpuConfig.upgraded()` moves saved configs off the 16-bit
+  file; the PC falls back to the 16-bit one if q8_0 isn't fetched). 15 Piper sentences with letters/numbers on the S23:
+  q8_0 gives the same text as f16 on all 15; q4_0 was worse (4 differences), so not used.
+- S23, whisper-cli, 4.7 s sentence, greedy: CPU f16 3.5 s → CPU q8_0 1.3 s → **NPU q8_0 0.76 s** (encode 840 → 104 ms).
+  In Javy: full-mode finals ~0.55–0.7 s (were ~2.5 s). Beam search is slower on the NPU (many small batches).
+- NPU = ggml's Hexagon backend (registers as a GPU device; `use_gpu`). whisper.cpp puts its KV caches on the main
+  backend and the NPU can't run the CPY into them (abort): native/CMakeLists.txt compiles a patched copy of
+  src/whisper.cpp with the caches in CPU memory (the submodule stays untouched; the build fails loudly if the line
+  moves). ggml comes from the brain's llama.cpp (`JAV_GGML_DIR`, ../Jav-Brain) so Javy ships ONE libggml-htp-v73.so.
+- Built only when the Hexagon SDK is installed (same as Jav-Brain's android-host: NDK 29, system CMake). The APK
+  extracts native libs (useLegacyPackaging), ADSP_LIBRARY_PATH is set in EngineHolder. `VpuConfig.processor`:
+  auto | npu | cpu (chips in the debug Settings tab, a dropdown in Javy's Speech recognition section); changing it
+  reloads Whisper (`EngineHolder.restart`). Separate from the brain's processor (owner).

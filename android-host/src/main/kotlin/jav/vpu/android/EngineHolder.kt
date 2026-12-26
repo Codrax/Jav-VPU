@@ -6,6 +6,7 @@ import android.util.Log
 import jav.vpu.LogLevel
 import jav.vpu.MissingSpeechToText
 import jav.vpu.VpuConfig
+import jav.vpu.upgraded
 import jav.vpu.VpuEngine
 import jav.vpu.VpuJson
 import jav.vpu.VpuServer
@@ -45,8 +46,16 @@ object EngineHolder {
             val startup = mutableListOf<String>()
             val stt = try {
                 val model = modelFile(app, config.model)
-                _status.value = "Loading ${model.name}…"
-                WhisperSpeechToText.open(model.absolutePath) { startup += it }
+                val npu = config.processor != "cpu" && File(app.applicationInfo.nativeLibraryDir, "libggml-htp-v73.so").isFile
+                if (npu) {
+                    // The NPU loader finds the DSP half (libggml-htp-v73.so) through ADSP_LIBRARY_PATH: the app's extracted
+                    // native libraries, then the vendor's usual places. Set before the model loads (same as the brain).
+                    val dirs = listOf(app.applicationInfo.nativeLibraryDir, "/vendor/dsp/cdsp", "/vendor/lib/rfsa/adsp", "/system/lib/rfsa/adsp", "/dsp")
+                    android.system.Os.setenv("ADSP_LIBRARY_PATH", dirs.joinToString(";"), true)
+                    android.system.Os.setenv("GGML_HEXAGON_DEVICES", "HTP0", true)
+                }
+                _status.value = "Loading ${model.name}${if (npu) " on the NPU" else ""}…"
+                WhisperSpeechToText.open(model.absolutePath, accelerator = npu) { startup += it }
             } catch (e: Exception) {
                 MissingSpeechToText(e.message ?: "model error")
             }
@@ -71,6 +80,13 @@ object EngineHolder {
             _engine.value = e
         }
     }
+
+    /** Reloads Whisper with the saved config (the processor changed). */
+    fun restart(context: Context) { stop(); start(context) }
+
+    /** The processor choices this phone has: the NPU only when the APK was built with it. */
+    fun processors(context: Context): List<String> =
+        if (java.io.File(context.applicationInfo.nativeLibraryDir, "libggml-htp-v73.so").isFile) listOf("auto", "npu", "cpu") else emptyList()
 
     @Synchronized
     fun stop() {
@@ -116,7 +132,7 @@ object EngineHolder {
 
     fun loadConfig(context: Context): VpuConfig {
         val json = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_CONFIG, null)
-        val cfg = json?.let { runCatching { VpuJson.decodeFromString(VpuConfig.serializer(), it) }.getOrNull() } ?: VpuConfig()
+        val cfg = json?.let { runCatching { VpuJson.decodeFromString(VpuConfig.serializer(), it).upgraded() }.getOrNull() } ?: VpuConfig()
         return if (cfg.deviceId.isBlank()) cfg.copy(deviceId = "${Build.MANUFACTURER} ${Build.MODEL}") else cfg
     }
 

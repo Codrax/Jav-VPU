@@ -133,3 +133,6 @@ Owner asked for better letters/numbers ("S2" came out as "AS TO"). Test set: 108
   wordings 16/20; no prompt 4/20 but never dropped, only misspelled). `WakePhrase.restore` puts the missing
   leading words back from the last live text of the same utterance when the final looks clipped.
 - `fastFinals` (owner, off by default): finals decoded in the live (fast) mode. Switch in the debug Settings tab and in Javy.
+- `collapseRepeats` runs on finals too (it only ran on live text): fast-mode decodes of short, silence-padded audio
+  repeat the phrase ("Open music. Open music. …", owner's bug). A phrase of 2+ words repeated twice is collapsed;
+  punctuation-only tokens don't break a repeat.

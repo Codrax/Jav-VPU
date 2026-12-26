@@ -219,7 +219,7 @@ class VpuEngine(
             val decodeMs = clock() - t0
             if (r.error != null) { fail("Whisper: ${r.error}"); return }
             val kept = r.segments.filter { it.noSpeech <= cfg.noSpeechThreshold && it.text.isNotBlank() }
-            val decoded = kept.joinToString(" ") { it.text.trim() }.trim()
+            val decoded = collapseRepeats(kept.joinToString(" ") { it.text.trim() }.trim())   // finals loop too (fast mode most)
             val text = WakePhrase.restore(synchronized(lastLive) { lastLive[job.from] }, decoded)
             if (text != decoded) log(LogLevel.DEBUG, "Restored the start from the live text: \"$decoded\" → \"$text\"")
             val audioMs = item.pcm.size * 1000L / SAMPLE_RATE

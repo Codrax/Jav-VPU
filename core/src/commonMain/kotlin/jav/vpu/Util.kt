@@ -16,21 +16,23 @@ fun Number.fmt(decimals: Int = 2): String {
 }
 
 /**
- * Collapses a phrase of 1–8 words repeated 3+ times in a row to one copy ("turn the volume. turn the volume. …").
- * Whisper loops like that on cut-off audio.
+ * Collapses Whisper's loops to one copy: a word repeated 3+ times in a row, or a phrase of 2–8 words repeated 2+
+ * times ("Open music. Open music. Open music…", owner's bug: the live mode does it on short, padded audio).
+ * Tokens that are only punctuation ("-", "…") don't break a repeat, and are dropped.
  */
 fun collapseRepeats(text: String): String {
-    val w = text.split(' ').filter { it.isNotEmpty() }.toMutableList()
-    fun norm(s: String) = s.lowercase().trim('.', ',', '!', '?')
+    fun norm(s: String) = s.lowercase().filter { it.isLetterOrDigit() || it == '\'' }
+    val w = text.split(' ').filter { it.isNotEmpty() && norm(it).isNotEmpty() }.toMutableList()
     var n = 1
     while (n <= 8) {
+        val minReps = if (n == 1) 3 else 2
         var i = 0
         var changed = false
-        while (i + 3 * n <= w.size) {
+        while (i + minReps * n <= w.size) {
             var reps = 1
             while (i + (reps + 1) * n <= w.size &&
                 (0 until n).all { k -> norm(w[i + k]) == norm(w[i + reps * n + k]) }) reps++
-            if (reps >= 3) {
+            if (reps >= minReps) {
                 repeat((reps - 1) * n) { w.removeAt(i + n) }
                 changed = true
             }

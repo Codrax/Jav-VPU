@@ -53,7 +53,7 @@ data class VpuSnapshot(
  */
 class VpuEngine(
     initialConfig: VpuConfig,
-    private val stt: SpeechToText,
+    val stt: SpeechToText,
     private val defaultThreads: Int,
     private val clock: () -> Long,
     workDispatcher: CoroutineDispatcher = Dispatchers.Default,

@@ -1,0 +1,42 @@
+package jav.vpu
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/**
+ * Frees the speech model after [idleMs] without use and loads it again on the next transcription (owner: an option
+ * to unload after inactivity). [idleMs] 0 = never. Checked every 15 s.
+ */
+class IdleSpeechToText(private val open: () -> SpeechToText, @Volatile var idleMs: Long, private val clock: () -> Long) : SpeechToText {
+    @Volatile private var inner: SpeechToText? = null
+    @Volatile private var lastUse = clock()
+    @Volatile private var lastName = ""
+
+    init {
+        CoroutineScope(SupervisorJob() + Dispatchers.Default).launch { while (true) { delay(15_000); tick() } }
+    }
+
+    @Synchronized private fun get(): SpeechToText {
+        lastUse = clock()
+        return inner ?: open().also { inner = it; lastName = it.name }
+    }
+
+    override val name get() = inner?.name ?: if (lastName.isBlank()) "not loaded" else "$lastName (unloaded while idle)"
+    override val loaded get() = inner?.loaded ?: true
+
+    override fun transcribe(pcm: FloatArray, language: String, translate: Boolean, threads: Int, prompt: String, fast: Boolean): SttResult =
+        get().transcribe(pcm, language, translate, threads, prompt, fast).also { lastUse = clock() }
+
+    /** Unloads when idle long enough. Call it now and then. */
+    @Synchronized fun tick() {
+        val l = inner ?: return
+        if (idleMs > 0 && clock() - lastUse > idleMs) { inner = null; l.close() }
+    }
+
+    fun load() { get() }
+
+    @Synchronized override fun close() { inner?.close(); inner = null }
+}

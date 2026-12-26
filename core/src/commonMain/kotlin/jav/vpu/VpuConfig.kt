@@ -31,6 +31,8 @@ data class VpuConfig(
     /** Faster finals: decode final transcripts in the live (fast) mode, sized to the audio instead of Whisper's
      *  30 s window. ~4× quicker on a phone, a bit worse on letters and numbers. Off by default (owner's call). */
     val fastFinals: Boolean = false,
+    /** Free the speech model after this many idle minutes (reloaded on the next request). 0 = keep it loaded. */
+    val unloadAfterMin: Int = 0,
     /** Segments whose no-speech probability is above this are dropped (Whisper hallucinates on noise). */
     val noSpeechThreshold: Float = 0.6f,
     /** Trim quiet audio at both ends before decoding (relative to the loudest part). */

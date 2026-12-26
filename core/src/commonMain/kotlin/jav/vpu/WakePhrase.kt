@@ -7,7 +7,7 @@ package jav.vpu
  * are taken from the last live text.
  */
 object WakePhrase {
-    private val name = Regex("""\b(jav|javy|javi|jarvis)\b""", RegexOption.IGNORE_CASE)
+    private val name = Regex("""\b(jav|javy|javi|jarvis|janette|jeanette|janet|jane|youdevy|devvy)\b""", RegexOption.IGNORE_CASE)
     private const val MAX_RESTORED_WORDS = 5
 
     fun restore(live: String?, final: String): String {

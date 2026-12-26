@@ -55,7 +55,8 @@ object EngineHolder {
                     android.system.Os.setenv("GGML_HEXAGON_DEVICES", "HTP0", true)
                 }
                 _status.value = "Loading ${model.name}${if (npu) " on the NPU" else ""}…"
-                WhisperSpeechToText.open(model.absolutePath, accelerator = npu) { startup += it }
+                jav.vpu.IdleSpeechToText({ WhisperSpeechToText.open(model.absolutePath, accelerator = npu) { startup += it } },
+                    config.unloadAfterMin * 60_000L, System::currentTimeMillis).also { it.load() }
             } catch (e: Exception) {
                 MissingSpeechToText(e.message ?: "model error")
             }

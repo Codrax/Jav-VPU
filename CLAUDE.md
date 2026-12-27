@@ -166,3 +166,4 @@ Owner asked for better letters/numbers ("S2" came out as "AS TO"). Test set: 108
   On a clip without the name it wrote "J.J.:" first: the "Jav, Javy, Jarvis." prompt leaking in.
 - `speechModels(names)` / `speechModelName(path)` (VpuConfig.kt): the Whisper files on a device, one per model, smallest
   first; Javy's Settings → Speech models page and `EngineHolder.speechModels` (APK assets + external files dir).
+- `VpuEngine.transcribePiece(pcm)` (Javy's voice-note transcriptions): one ≤ 30 s piece at full quality under the same lock as live speech.

@@ -141,6 +141,17 @@ class VpuEngine(
         return done.await()
     }
 
+    /**
+     * A piece of an audio file (16 kHz mono, up to ~30 s), full quality, for transcribing files (Javy's voice notes): shares
+     * the recognizer with live speech, one piece at a time, so Jav keeps hearing the owner in between.
+     */
+    suspend fun transcribePiece(pcm: FloatArray): SttResult {
+        val cfg = _config.value
+        if (!stt.loaded) return SttResult("", emptyList(), "no speech model: ${stt.name}")
+        val input = if (pcm.size < MIN_SAMPLES) pcm.copyOf(MIN_SAMPLES) else pcm
+        return sttLock.withLock { stt.transcribe(input, cfg.language, cfg.translate, threads, "", fast = false) }
+    }
+
     /** One fast (live-mode) pass on uploaded audio: for measuring live speed on a device. */
     suspend fun transcribeFast(pcm: FloatArray): LiveTranscript {
         val cfg = _config.value

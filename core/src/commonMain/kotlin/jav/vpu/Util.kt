@@ -49,3 +49,19 @@ fun collapseRepeats(text: String): String {
     }
     return w.joinToString(" ")
 }
+
+/**
+ * What Whisper writes over silence and noise (subtitle credits, video sign-offs): a segment that is only this is dropped.
+ * Not "thanks" / "okay" / "bye": the owner says those to Jav (the voice check in [AudioMath.voicedMs] handles noise).
+ */
+object Hallucinations {
+    private fun norm(t: String) = t.lowercase().replace("'", "").replace(Regex("""[^a-z0-9.]+"""), " ").replace(Regex("""\.(?!\w)"""), " ").replace(Regex("\\s+"), " ").trim()
+    private val STOCK = listOf(
+        "you", "thanks for watching", "thank you for watching", "thanks for listening", "thank you for listening", "please subscribe",
+        "like and subscribe", "dont forget to subscribe", "see you in the next video", "ill see you in the next video", "see you next time",
+        "music", "applause", "laughter", "silence", "blank audio", "inaudible", "no audio").map(::norm).toSet()
+    fun stock(text: String): Boolean {
+        val t = norm(text)
+        return t.isEmpty() || t in STOCK || t.startsWith("subtitles by") || t.startsWith("captions by") || t.startsWith("transcribed by")
+    }
+}

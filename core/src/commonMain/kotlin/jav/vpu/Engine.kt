@@ -231,6 +231,12 @@ class VpuEngine(
                 offsetMs = r.first * 1000L / SAMPLE_RATE
                 pcm = pcm.copyOfRange(r.first, r.last + 1)
             }
+            // No voice in it (owner: background noise and breathing became words): not transcribed at all.
+            val voiced = AudioMath.voicedMs(pcm)
+            if (cfg.minVoicedMs > 0 && voiced < cfg.minVoicedMs) {
+                log(LogLevel.INFO, "No voice in ${(pcm.size / SAMPLE_RATE.toDouble()).fmt(1)} s (${voiced} ms voiced): not transcribed")
+                return
+            }
             // Whisper wants at least 1 s.
             if (pcm.size < MIN_SAMPLES) pcm = pcm.copyOf(MIN_SAMPLES)
             setState(VpuState.TRANSCRIBING)
@@ -239,7 +245,9 @@ class VpuEngine(
             if (r.language.isNotEmpty()) lastLanguage = r.language
             val decodeMs = clock() - t0
             if (r.error != null) { fail("Whisper: ${r.error}"); return }
-            val kept = r.segments.filter { it.noSpeech <= cfg.noSpeechThreshold && it.text.isNotBlank() }
+            // Each segment needs some voice of its own: Whisper writes made-up sentences over noise next to real speech.
+            val kept = r.segments.filter { it.noSpeech <= cfg.noSpeechThreshold && it.text.isNotBlank() && !Hallucinations.stock(it.text) &&
+                (cfg.minVoicedMs <= 0 || AudioMath.voicedMs(pcm, msToSamples(it.startMs), msToSamples(it.endMs)) >= minOf(cfg.minVoicedMs, 120)) }
             val decoded = collapseRepeats(kept.joinToString(" ") { it.text.trim() }.trim())   // finals loop too (fast mode most)
             val text = WakePhrase.restore(synchronized(lastLive) { lastLive[job.from] }, decoded)
             if (text != decoded) log(LogLevel.DEBUG, "Restored the start from the live text: \"$decoded\" → \"$text\"")
@@ -313,6 +321,8 @@ class VpuEngine(
             val r = AudioMath.speechRange(pcm, marginMs = 200)
             pcm = pcm.copyOfRange(r.first, r.last + 1)
         }
+        // Noise and breathing aren't shown as live words either.
+        if (cfg.minVoicedMs > 0 && AudioMath.voicedMs(pcm, enoughMs = cfg.minVoicedMs) < cfg.minVoicedMs) return
         if (pcm.size < MIN_SAMPLES) pcm = pcm.copyOf(MIN_SAMPLES)
         val t0 = clock()
         val r = sttLock.withLock { stt.transcribe(pcm, liveLanguage(cfg), cfg.translate, threads, cfg.prompt, fast = true) }
@@ -322,7 +332,7 @@ class VpuEngine(
         // Only publish if this utterance is still the one being spoken (its final may already be queued).
         val still = segLock.withLock { segmenter.live(clock()) }
         if (still == null || still.from != job.from) return
-        val text = collapseRepeats(r.segments.filter { it.noSpeech <= cfg.noSpeechThreshold }.joinToString(" ") { it.text.trim() }.trim())
+        val text = collapseRepeats(r.segments.filter { it.noSpeech <= cfg.noSpeechThreshold && !Hallucinations.stock(it.text) }.joinToString(" ") { it.text.trim() }.trim())
         val l = LiveTranscript(job.sessionId, text, job.from, job.to, ms, ++liveRevision)
         if (text.isNotBlank()) synchronized(lastLive) { lastLive[job.from] = text; while (lastLive.size > 8) lastLive.remove(lastLive.keys.first()) }
         _live.value = l

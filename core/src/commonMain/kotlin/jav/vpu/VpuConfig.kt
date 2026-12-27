@@ -38,6 +38,8 @@ data class VpuConfig(
     val noSpeechThreshold: Float = 0.6f,
     /** Trim quiet audio at both ends before decoding (relative to the loudest part). */
     val trimSilence: Boolean = true,
+    /** A piece needs this much voiced speech (pitch, not just loudness) to be transcribed; 0 = off (owner: noise and breathing). */
+    val minVoicedMs: Int = 180,
     /** Optional: POST every transcript (JSON) here, for other listeners. Empty = off. */
     val transcriptUrl: String = "",
     /** The AI brain's WebSocket: the VPU connects and pushes session events, live text and transcripts; the brain

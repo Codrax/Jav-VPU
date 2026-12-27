@@ -167,3 +167,9 @@ Owner asked for better letters/numbers ("S2" came out as "AS TO"). Test set: 108
 - `speechModels(names)` / `speechModelName(path)` (VpuConfig.kt): the Whisper files on a device, one per model, smallest
   first; Javy's Settings → Speech models page and `EngineHolder.speechModels` (APK assets + external files dir).
 - `VpuEngine.transcribePiece(pcm)` (Javy's voice-note transcriptions): one ≤ 30 s piece at full quality under the same lock as live speech.
+- **Voice check** (owner, 2026-12-27: "after it's activated, the voice to text picks up a lot of background noise and breathing as
+  voice"; the log had 9 s pieces of noise written as "I'm going to do a little bit of a quick test."): `AudioMath.voicedMs` counts
+  30 ms frames that are loud (12 dB over the piece's floor) AND periodic at a voice pitch (autocorrelation > 0.5 at 70–400 Hz).
+  A piece with less than `minVoicedMs` (180) isn't transcribed, live or final; each Whisper segment needs 120 ms of its own.
+  Measured: Kokoro voices ~75 % voiced; the owner's room noise / breathing 30–150 ms in 2 s. `Hallucinations.stock` drops credit
+  lines ("Thanks for watching", "[BLANK_AUDIO]", "Subtitles by…"), never "thanks" / "okay" (said to Jav). VoicedTest.

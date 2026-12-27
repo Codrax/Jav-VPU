@@ -72,6 +72,42 @@ object AudioMath {
     fun dbfs(rms: Float): Float = if (rms <= 1e-9f) -120f else 20f * log10(rms)
 
     /**
+     * Voiced speech in [from, to) of [x], in ms (owner: "it picks up a lot of background noise and breathing as voice"):
+     * 30 ms frames loud enough (12 dB over the piece's quiet floor, at least −55 dBFS) whose normalised autocorrelation
+     * peaks above 0.5 at a voice pitch (70–400 Hz). Breathing, fans and hiss are loud but not periodic.
+     */
+    fun voicedMs(x: FloatArray, from: Int = 0, to: Int = x.size, enoughMs: Int = Int.MAX_VALUE): Int {
+        val frame = SAMPLE_RATE * 30 / 1000
+        val a = from.coerceIn(0, x.size); val b = to.coerceIn(a, x.size)
+        val n = (b - a) / frame
+        if (n == 0) return 0
+        val db = FloatArray(n) { dbfs(rms(x, a + it * frame, a + (it + 1) * frame)) }
+        val floor = db.sorted()[n / 10]
+        val loud = max(floor + 12f, -55f)
+        val minLag = SAMPLE_RATE / 400; val maxLag = SAMPLE_RATE / 70
+        var voiced = 0
+        for (i in 0 until n) {
+            if (db[i] < loud) continue
+            val s = a + i * frame
+            val e = minOf(x.size, s + frame + maxLag)
+            if (e - s < frame + maxLag) continue
+            var e0 = 0.0
+            for (k in s until s + frame) e0 += x[k] * x[k]
+            if (e0 <= 1e-9) continue
+            var best = 0.0
+            var lag = minLag
+            while (lag <= maxLag) {
+                var c = 0.0; var el = 0.0
+                for (k in s until s + frame) { val y = x[k + lag]; c += x[k] * y; el += y * y }
+                if (el > 1e-9) { val r = c / sqrt(e0 * el); if (r > best) best = r }
+                lag += 2
+            }
+            if (best > 0.5 && ++voiced * 30 >= enoughMs) break
+        }
+        return voiced * 30
+    }
+
+    /**
      * Range [start, end) of [x] without quiet audio at both ends: 20 ms frames more than [dropDb] below the
      * loudest frame (and below [floorDbfs] absolute) are trimmed, keeping [marginMs] around the speech.
      * Returns the full range if nothing is loud enough.

@@ -18,6 +18,7 @@ dependencies {
 
 // ---- libjavwhisper for this machine (whisper.cpp + JNI wrapper, CMake + host compiler) -----------------
 val nativeSrc = rootProject.file("native")
+val brainGgml = rootProject.file("../Jav-Brain/native/llama.cpp/ggml")
 val nativeOut = layout.buildDirectory.dir("native")
 val jdkHome = javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(21)) }
     .map { it.metadata.installationPath.asFile.absolutePath }
@@ -25,9 +26,17 @@ val jdkHome = javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersi
 val cmakeConfigure by tasks.registering(Exec::class) {
     group = "native"
     inputs.file(nativeSrc.resolve("CMakeLists.txt"))
+    inputs.property("cpuOnly", providers.gradleProperty("jav.cpu").orElse("false"))
     outputs.file(nativeOut.map { it.file("CMakeCache.txt") })
     environment("JAVA_HOME", jdkHome.get())
-    commandLine("cmake", "-S", nativeSrc.absolutePath, "-B", nativeOut.get().asFile.absolutePath, "-DCMAKE_BUILD_TYPE=Release")
+    // GPU (Vulkan) when the headers and the shader compiler are installed; -Pjav.cpu=true forces a CPU-only build.
+    val vulkan = providers.gradleProperty("jav.cpu").orNull != "true" &&
+        (File("/usr/include/vulkan/vulkan.h").isFile || System.getenv("VULKAN_SDK") != null) &&
+        System.getenv("PATH").orEmpty().split(File.pathSeparator).any { File(it, "glslc").canExecute() || File(it, "glslc.exe").isFile }
+    commandLine("cmake", "-S", nativeSrc.absolutePath, "-B", nativeOut.get().asFile.absolutePath, "-DCMAKE_BUILD_TYPE=Release", "-DJAV_VULKAN=${if (vulkan) "ON" else "OFF"}",
+        // whisper.cpp's own ggml wants SPIRV-Headers for Vulkan; the brain's llama.cpp ggml doesn't, and it's the one
+        // the phone build already uses (JAV_GGML_DIR).
+        *(if (vulkan && brainGgml.resolve("CMakeLists.txt").isFile) arrayOf("-DJAV_GGML_DIR=${brainGgml.absolutePath}") else emptyArray()))
 }
 
 val buildNative by tasks.registering(Exec::class) {

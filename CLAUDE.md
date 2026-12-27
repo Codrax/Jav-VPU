@@ -156,3 +156,13 @@ Owner asked for better letters/numbers ("S2" came out as "AS TO"). Test set: 108
   `VpuConfig.language` is a list ("en,ro"; "auto" = any); `modelFile` loads ggml-base-q8_0.bin (multilingual, both in the
   APK) unless English alone is picked. Several languages: the JNI detects (whisper_lang_auto_detect) and takes the likeliest
   of those (+~0.2 s on the PC per final); live partials reuse the last final's language. Javy: Settings → Spoken languages.
+
+## PC GPU + model picker (2026-12-27)
+- Owner: "large-v3-turbo on GPU". `-DJAV_VULKAN=ON` (app-desktop turns it on when vulkan.h + glslc are there, like the
+  brain; `-Pjav.cpu=true` forces CPU) builds against the brain's ggml (`JAV_GGML_DIR`): whisper.cpp's own ggml wants
+  SPIRV-Headers for Vulkan, which isn't installed. The option must come before the ggml `add_subdirectory`.
+  Desktop opens Whisper with `accelerator = processor != "cpu"`.
+- RX 6650 XT, large-v3-turbo-q5_0: 11 s of speech in ~0.55 s (1.5 s the first call), live passes ~0.24 s (CPU: 6.3 s / 0.7 s).
+  On a clip without the name it wrote "J.J.:" first: the "Jav, Javy, Jarvis." prompt leaking in.
+- `speechModels(names)` / `speechModelName(path)` (VpuConfig.kt): the Whisper files on a device, one per model, smallest
+  first; Javy's Settings → Speech models page and `EngineHolder.speechModels` (APK assets + external files dir).

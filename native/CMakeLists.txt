@@ -37,6 +37,14 @@ if (JAV_NPU AND ANDROID AND ANDROID_ABI STREQUAL "arm64-v8a")
     set(PREBUILT_LIB_DIR "android_aarch64" CACHE STRING "" FORCE)
     set(JAV_WITH_NPU ON)
 endif()
+# Desktop GPU (owner: large-v3-turbo on the GPU): -DJAV_VULKAN=ON (needs vulkan-headers + glslc); app-desktop turns it on
+# when both are there, like the brain's llama.cpp, and builds against the brain's ggml (JAV_GGML_DIR): whisper.cpp's own
+# wants SPIRV-Headers for Vulkan.
+option(JAV_VULKAN "Build whisper.cpp with the Vulkan backend" OFF)
+if (JAV_VULKAN AND NOT ANDROID)
+    set(GGML_VULKAN ON CACHE BOOL "" FORCE)
+endif()
+
 if (JAV_GGML_DIR AND EXISTS ${JAV_GGML_DIR}/CMakeLists.txt)
     add_subdirectory(${JAV_GGML_DIR} ggml)   # whisper.cpp skips its own ggml when the target exists
     set(_ggml_bin ${CMAKE_BINARY_DIR}/ggml)

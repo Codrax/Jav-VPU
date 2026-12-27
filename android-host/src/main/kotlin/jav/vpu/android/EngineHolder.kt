@@ -86,6 +86,14 @@ object EngineHolder {
     /** Reloads Whisper with the saved config (the processor changed). */
     fun restart(context: Context) { stop(); start(context) }
 
+    /** The speech models on this phone: the APK's and any pushed to the external files dir (whisper/). */
+    fun speechModels(context: Context): List<String> {
+        val names = mutableSetOf<String>()
+        runCatching { context.assets.list("whisper") }.getOrNull()?.let { names += it }
+        context.getExternalFilesDir(null)?.let { java.io.File(it, "whisper").list() }?.let { names += it }
+        return jav.vpu.speechModels(names)
+    }
+
     /** The processor choices this phone has: the NPU only when the APK was built with it. */
     fun processors(context: Context): List<String> =
         if (java.io.File(context.applicationInfo.nativeLibraryDir, "libggml-htp-v73.so").isFile) listOf("auto", "npu", "cpu") else emptyList()

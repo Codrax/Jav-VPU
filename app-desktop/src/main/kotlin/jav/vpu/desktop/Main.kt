@@ -55,7 +55,7 @@ fun main(args: Array<String>) {
     val startup = mutableListOf<String>()
     // The q8_0 default not fetched yet: the 16-bit one it replaced.
     if (!modelFile.isFile && config.model == jav.vpu.DEFAULT_MODEL) File(modelDir, jav.vpu.OLD_DEFAULT_MODEL).takeIf { it.isFile }?.let { modelFile = it }
-    val stt = if (modelFile.isFile) WhisperSpeechToText.open(modelFile.absolutePath) { startup += it }
+    val stt = if (modelFile.isFile) WhisperSpeechToText.open(modelFile.absolutePath, accelerator = config.processor != "cpu") { startup += it }
               else jav.vpu.MissingSpeechToText("model not found: ${modelFile.absolutePath} (run scripts/fetch-models.sh)")
     val threads = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(1, 8)
     val engine = VpuEngine(config, stt, threads, System::currentTimeMillis)

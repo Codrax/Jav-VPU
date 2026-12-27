@@ -64,3 +64,21 @@ const val OLD_DEFAULT_MODEL = "whisper/ggml-base.en.bin"
 
 /** Saved configs from older versions, brought up to date. */
 fun VpuConfig.upgraded(): VpuConfig = if (model == OLD_DEFAULT_MODEL) copy(model = DEFAULT_MODEL) else this
+
+/** A model file's name for people: "whisper/ggml-large-v3-turbo-q5_0.bin" → "large-v3-turbo"; English-only ones say so. */
+fun speechModelName(path: String): String {
+    val n = path.substringAfterLast('/').removePrefix("ggml-").removeSuffix(".bin")
+        .replace(Regex("-q\\d+_\\d+$"), "")
+    return if (n.endsWith(".en")) n.removeSuffix(".en") + " (English only)" else n
+}
+
+/** The Whisper models among [names] (file names in a models/whisper folder), as `model` values, smallest name first:
+ *  one per readable name (a quantized copy wins over the full one). */
+fun speechModels(names: Collection<String>): List<String> =
+    names.filter { it.startsWith("ggml-") && it.endsWith(".bin") && !it.contains("for-tests") }
+        .groupBy { speechModelName(it) }.values
+        .map { same -> same.minByOrNull { if (Regex("-q\\d+_\\d+\\.bin$").containsMatchIn(it)) 0 else 1 }!! }
+        .map { "whisper/$it" }
+        .sortedWith(compareBy({ ORDER.indexOfFirst { o -> speechModelName(it).startsWith(o) }.let { i -> if (i < 0) 99 else i } }, { it }))
+
+private val ORDER = listOf("tiny", "base", "small", "medium", "large-v3-turbo", "large")

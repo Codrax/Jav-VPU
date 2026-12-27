@@ -75,4 +75,18 @@ class SegmenterTest {
         assertEquals(103_000, l.from)
         assertEquals(111_000, l.to)
     }
+
+    @Test fun manualWakeTakesNothingFromBefore() {
+        seg.onEvent(VaEvent(event = "wake", sessionId = "m1", timestamp = 100_000, source = "MANUAL", recentAudioMs = 20_000))
+        val jobs = seg.onEvent(VaEvent(event = "speech_end", sessionId = "m1", timestamp = 103_000))
+        assertEquals(100_000, jobs.single().from)
+    }
+
+    @Test fun manualRewakeStartsAtTheTap() {
+        seg.onEvent(ev("wake", 100_000))
+        seg.onEvent(ev("speech_end", 103_000))
+        seg.onEvent(VaEvent(event = "wake", sessionId = "s1", timestamp = 110_000, source = "API", rewake = true))
+        val jobs = seg.onEvent(ev("speech_end", 113_000))
+        assertEquals(110_000, jobs.single().from)
+    }
 }

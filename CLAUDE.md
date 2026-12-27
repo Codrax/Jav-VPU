@@ -173,3 +173,5 @@ Owner asked for better letters/numbers ("S2" came out as "AS TO"). Test set: 108
   A piece with less than `minVoicedMs` (180) isn't transcribed, live or final; each Whisper segment needs 120 ms of its own.
   Measured: Kokoro voices ~75 % voiced; the owner's room noise / breathing 30–150 ms in 2 s. `Hallucinations.stock` drops credit
   lines ("Thanks for watching", "[BLANK_AUDIO]", "Subtitles by…"), never "thanks" / "okay" (said to Jav). VoicedTest.
+- Pre-roll only for the wake word (owner: holding the power button mid-conversation took what was said before): a wake by hand
+  (source MANUAL / API) starts the utterance at the wake, and a manual rewake cuts there too (`Segmenter.byWord`).
